@@ -9,7 +9,7 @@
 
 backend:
   name: github
-  repo: RjRahulSharma01/Instant_Production
+  repo: rahulsharmamat/Instant_Production
   branch: main
   # Our own OAuth handshake, running as serverless functions on Vercel.
   base_url: https://instantproduction.in

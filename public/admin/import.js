@@ -15,7 +15,7 @@
  * on Vercel, so a file that slips through still cannot reach the live site.
  */
 
-const REPO = 'RjRahulSharma01/Instant_Production';
+const REPO = 'rahulsharmamat/Instant_Production';
 const BRANCH = 'main';
 const API = 'https://api.github.com';
 

@@ -20,7 +20,7 @@
  */
 
 const SNAPSHOT_DIR = 'public/analytics';
-const REPO = 'RjRahulSharma01/Instant_Production';
+const REPO = 'rahulsharmamat/Instant_Production';
 
 /* The endpoint shapes Vercel has used. Tried in order; the first that returns
    JSON wins. Each entry says what it is so the diagnostic is readable. */

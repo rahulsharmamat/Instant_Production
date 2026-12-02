@@ -4,7 +4,7 @@ The live site for **[Instant Production](https://instantproduction.in)**, a medi
 
 It is more than a brochure site. It is a small content operation that runs itself: posts are written in Markdown or imported from Google Docs, checked automatically, scheduled, published every morning by a GitHub Action, and measured with a daily analytics snapshot that stays in the repo.
 
-Built by [Rahul Sharma](https://github.com/RjRahulSharma01) with Claude as an AI pair-programmer.
+Built by [Rahul Sharma](https://github.com/rahulsharmamat) with Claude as an AI pair-programmer.
 
 ## What's inside
 

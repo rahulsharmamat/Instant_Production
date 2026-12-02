@@ -28,7 +28,7 @@ W, H = 1200, 630
 AMBER, INK = (245, 158, 11), (5, 5, 5)
 PAD, LOGO_W = 40, 104
 CACHE = "/tmp/ip-banner-assets"
-LOGO_URL = "https://raw.githubusercontent.com/RjRahulSharma01/Instant_Production/main/public/brand/logo-light-800.png"
+LOGO_URL = "https://raw.githubusercontent.com/rahulsharmamat/Instant_Production/main/public/brand/logo-light-800.png"
 
 
 def _get(url, path):
