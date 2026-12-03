@@ -107,8 +107,8 @@
     </div>
     <div style="overflow-x:auto">
       <table>
-        <thead><tr><th></th><th>Artist</th><th>Contact</th><th>Type</th><th>City</th><th>Links</th><th>Joined</th></tr></thead>
-        <tbody id="rows"><tr><td colspan="7"><span class="skel"></span></td></tr></tbody>
+        <thead><tr><th></th><th>Artist</th><th>Contact</th><th>Type</th><th>City</th><th>Links</th><th>Joined</th><th></th></tr></thead>
+        <tbody id="rows"><tr><td colspan="8"><span class="skel"></span></td></tr></tbody>
       </table>
     </div>
   </section>
@@ -144,7 +144,8 @@ function render() {
       <td>${(a.workLinks || []).map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(l.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40))}</a>`).join('<br>')}
         ${a.introVideo || a.introVideoLink ? `<span class="sub">Intro video: <a href="${esc(a.introVideo || a.introVideoLink)}" target="_blank" rel="noopener">watch</a></span>` : ''}</td>
       <td class="dim">${esc(new Date(a.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</td>
-    </tr>`).join('') : '<tr><td colspan="7" class="empty">No artists yet.</td></tr>';
+      <td><button class="btn" type="button" data-del="${esc(a.slug)}" data-name="${esc(a.name)}">Remove</button></td>
+    </tr>`).join('') : '<tr><td colspan="8" class="empty">No artists yet.</td></tr>';
 }
 
 function csv() {
@@ -180,6 +181,16 @@ async function load() {
 document.getElementById('q').addEventListener('input', render);
 document.getElementById('cat').addEventListener('change', render);
 document.getElementById('csv').addEventListener('click', csv);
+document.getElementById('rows').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-del]');
+  if (!b) return;
+  const typed = window.prompt(`Remove ${b.dataset.name}'s profile, photos, video and contact record for good? Type REMOVE to confirm.`);
+  if (typed !== 'REMOVE') return;
+  b.disabled = true;
+  const r = await fetch(`/api/artists?admin=1&slug=${encodeURIComponent(b.dataset.del)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token()}` } });
+  if (r.ok) { all = all.filter((a) => a.slug !== b.dataset.del); render(); }
+  else { b.disabled = false; alert('Could not remove it. Try again.'); }
+});
 load();
 </script>
 </body>

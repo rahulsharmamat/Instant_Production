@@ -7,6 +7,8 @@
  *   POST ?action=signup   JSON body. Validates every required field, then writes
  *                         the profile. Returns {slug, url}.
  *   GET  ?slug=...        The public profile. Never includes email or phone.
+ *   DELETE ?admin=1&slug= Removes a profile, its contact record and its media
+ *                         (for removal requests). Same auth as the admin list.
  *   GET  ?admin=1         Every sign-up WITH contact details. Needs
  *                         Authorization: Bearer <GitHub token> for an account
  *                         that can push to the site repo (the /admin sign-in).
@@ -22,7 +24,7 @@
  */
 
 import crypto from 'node:crypto';
-import { put, head, list } from '@vercel/blob';
+import { put, head, list, del } from '@vercel/blob';
 import { handleUploadPresigned } from '@vercel/blob/client';
 import { issueSignedToken } from '@vercel/blob';
 
@@ -361,6 +363,31 @@ async function adminList(req, res) {
   return send(res, 200, { count: artists.length, artists });
 }
 
+async function adminDelete(req, res) {
+  if (!(await canAdmin(req))) return send(res, 401, { error: 'Sign in to /admin first.' });
+  const slug = String(req.query.slug || '').toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) return send(res, 400, { error: 'Bad slug' });
+  const doomed = [];
+  const pub = await readJson(`artists/profiles/${slug}.json`);
+  if (pub) {
+    doomed.push(`artists/profiles/${slug}.json`, ...(pub.photos || []));
+    if (pub.introVideo) doomed.push(pub.introVideo);
+  }
+  const page = await list({ prefix: `artists/private/${slug}-` });
+  for (const b of page.blobs) {
+    if (!/^artists\/private\/[a-z0-9-]+-[0-9a-f]{32}\.json$/.test(b.pathname)) continue;
+    if (b.pathname.slice(`artists/private/${slug}-`.length).includes('-')) continue; // a longer slug
+    try {
+      const priv = await (await fetch(b.url, { cache: 'no-store' })).json();
+      if (priv.email) doomed.push(`artists/emails/${emailKey(priv.email)}.json`);
+    } catch { /* still delete the record */ }
+    doomed.push(b.url);
+  }
+  if (!doomed.length) return send(res, 404, { error: 'Not found' });
+  await del(doomed);
+  return send(res, 200, { ok: true, deleted: doomed.length });
+}
+
 /* ----------------------------------------------------------- handler */
 
 export default async function handler(req, res) {
@@ -368,6 +395,7 @@ export default async function handler(req, res) {
     if (req.method === 'POST' && req.query.action === 'upload') return await uploadHandshake(req, res);
     if (req.method === 'POST' && req.query.action === 'signup') return await signup(req, res);
     if (req.method === 'GET' && req.query.admin) return await adminList(req, res);
+    if (req.method === 'DELETE' && req.query.admin) return await adminDelete(req, res);
     if (req.method === 'GET' && req.query.slug) return await getProfile(req, res);
     return send(res, 405, { error: 'Method not allowed' });
   } catch (e) {
