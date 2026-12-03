@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { FiCheckCircle, FiImage, FiLink, FiPlus, FiX } from 'react-icons/fi';
-import { FaYoutube, FaGoogleDrive } from 'react-icons/fa6';
+import { FaYoutube, FaGoogleDrive, FaInstagram } from 'react-icons/fa6';
 import PageHero from '../components/PageHero';
 import ShareProfile from '../components/ShareProfile';
 import { useSeo } from '../lib/seo';
@@ -358,6 +358,14 @@ function ArtistForm({ mode, token, initial }) {
               </Link>
             </>
           )}
+          <a href="https://www.instagram.com/instantproduction.in?utm_source=artist-signup" target="_blank" rel="noopener noreferrer"
+            className="mt-8 flex items-center gap-4 rounded-xl border border-white/10 bg-gradient-to-r from-[#f58529]/15 via-[#dd2a7b]/15 to-[#8134af]/15 p-4 text-left transition hover:border-white/30">
+            <FaInstagram className="shrink-0 text-3xl text-[#dd2a7b]" aria-hidden="true" />
+            <span>
+              <span className="block font-semibold text-white">Follow @instantproduction.in for new gigs</span>
+              <span className="block text-sm text-zinc-400">Casting calls, brand shoots and creator campaigns go up on our Instagram first.</span>
+            </span>
+          </a>
           {status.editUrl && (
             <div className="mt-8 rounded-xl border border-white/10 bg-black/30 p-4 text-left">
               <p className="text-sm font-medium text-white">Your private edit link</p>

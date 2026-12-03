@@ -42,6 +42,8 @@ import { CATEGORIES, checkDetails } from '../src/data/artistFields.js';
 const REPO = 'rahulsharmamat/Instant_Production';
 const SITE = 'https://instantproduction.in';
 const CONTACT_EMAIL = 'instantproduction.in@gmail.com';
+const INSTAGRAM = 'https://www.instagram.com/instantproduction.in';
+const INSTAGRAM_HANDLE = '@instantproduction.in';
 /* n8n "Instant Production | Artist emails" webhook. It only receives an email
    address and a kind; n8n then asks this API (authenticated) for the email
    itself, so calling the URL directly can at most re-send an artist's own
@@ -611,8 +613,16 @@ function shell({ preheader, body, unsubUrl }) {
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden;font-family:Inter,Segoe UI,Arial,sans-serif;color:#18181b">
 <tr><td style="background:#050505;padding:20px 28px"><a href="${SITE}" style="color:#f59e0b;font-weight:700;letter-spacing:.2em;font-size:13px;text-decoration:none">INSTANT PRODUCTION</a></td></tr>
 <tr><td style="padding:28px">${body}</td></tr>
+<tr><td style="padding:0 28px 28px">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#050505;border-radius:14px"><tr>
+<td style="padding:20px 22px;color:#f5f5f5;font-size:15px;line-height:1.6">
+<strong style="color:#f59e0b;font-size:16px">New gigs drop on Instagram first</strong><br>
+Casting calls, brand shoots and creator campaigns go up on ${INSTAGRAM_HANDLE} before anywhere else. Follow us so you never miss one.
+<div style="margin-top:14px"><a href="${INSTAGRAM}?utm_source=artist-email&amp;utm_medium=email" style="display:inline-block;background:linear-gradient(90deg,#f58529,#dd2a7b,#8134af);color:#ffffff;font-weight:600;text-decoration:none;padding:11px 20px;border-radius:999px">Follow ${INSTAGRAM_HANDLE}</a></div>
+</td></tr></table>
+</td></tr>
 <tr><td style="padding:18px 28px 26px;border-top:1px solid #e4e4e7;font-size:12px;line-height:1.6;color:#71717a">
-Instant Production · Sector-69, Noida · <a href="${SITE}" style="color:#71717a">instantproduction.in</a><br>
+Instant Production · Sector-69, Noida · <a href="${SITE}" style="color:#71717a">instantproduction.in</a> · <a href="${INSTAGRAM}" style="color:#71717a">Instagram ${INSTAGRAM_HANDLE}</a><br>
 You are getting this because you created an artist profile on instantproduction.in.${unsubUrl ? ` <a href="${unsubUrl}" style="color:#71717a">Unsubscribe from the weekly email</a>.` : ''}<br>
 To delete your profile, email <a href="mailto:${CONTACT_EMAIL}?subject=Delete%20my%20artist%20profile" style="color:#71717a">${CONTACT_EMAIL}</a> and tell us why.
 </td></tr></table></td></tr></table></body></html>`;
@@ -621,7 +631,7 @@ To delete your profile, email <a href="mailto:${CONTACT_EMAIL}?subject=Delete%20
 const button = (href, label) =>
   `<a href="${href}" style="display:inline-block;background:#f59e0b;color:#000;font-weight:600;text-decoration:none;padding:12px 22px;border-radius:999px">${esc(label)}</a>`;
 
-function welcomeEmail(p) {
+export function welcomeEmail(p) {
   const first = esc(p.name.split(' ')[0]);
   const edit = `${SITE}/artist-edit?t=${p.editToken}`;
   return {
@@ -639,7 +649,7 @@ function welcomeEmail(p) {
   };
 }
 
-function editLinkEmail(p) {
+export function editLinkEmail(p) {
   const edit = `${SITE}/artist-edit?t=${p.editToken}`;
   return {
     subject: 'Your link to edit your Instant Production profile',
@@ -680,7 +690,7 @@ function postsFor(group, posts, details) {
   });
 }
 
-function newsletterEmail(p, picked, extra) {
+export function newsletterEmail(p, picked, extra) {
   const card = (post) => `<tr><td style="padding:0 0 22px">
 <a href="${SITE}/blog/${post.slug}?utm_source=artist-newsletter&amp;utm_medium=email" style="text-decoration:none;color:#18181b">
 ${post.cover ? `<img src="${SITE}${post.cover}" alt="" width="544" style="width:100%;max-width:544px;border-radius:12px;display:block;margin:0 0 10px">` : ''}
