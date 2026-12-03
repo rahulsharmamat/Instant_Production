@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FiArrowUpRight, FiExternalLink, FiMapPin } from 'react-icons/fi';
+import { FiLock, FiMapPin } from 'react-icons/fi';
 import { FaInstagram, FaYoutube, FaLinkedinIn, FaXTwitter, FaFacebookF, FaGlobe } from 'react-icons/fa6';
 import ShareProfile from '../components/ShareProfile';
 import { SITE_URL, useSeo } from '../lib/seo';
@@ -15,28 +15,6 @@ const SOCIAL = {
   other: { label: 'Website', icon: FaGlobe },
 };
 
-function embedFor(link) {
-  try {
-    const u = new URL(link);
-    const h = u.hostname.replace(/^www\.|^m\./, '');
-    if (h === 'youtu.be') return `https://www.youtube.com/embed/${u.pathname.slice(1)}`;
-    if (h === 'youtube.com') {
-      if (u.searchParams.get('v')) return `https://www.youtube.com/embed/${u.searchParams.get('v')}`;
-      const m = u.pathname.match(/^\/(shorts|embed|live)\/([\w-]+)/);
-      if (m) return `https://www.youtube.com/embed/${m[2]}`;
-    }
-    if (h === 'vimeo.com' && /^\/\d+/.test(u.pathname)) return `https://player.vimeo.com/video${u.pathname}`;
-    if (h === 'drive.google.com') {
-      const m = u.pathname.match(/\/file\/d\/([\w-]+)/);
-      if (m) return `https://drive.google.com/file/d/${m[1]}/preview`;
-    }
-  } catch {
-    /* not a URL */
-  }
-  return null;
-}
-
-const prettyUrl = (u) => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 
 export default function ArtistProfile() {
   const { slug } = useParams();
@@ -78,8 +56,7 @@ export default function ArtistProfile() {
   }
 
   const url = `${SITE_URL}/artists/${p.slug}`;
-  const videoEmbed = p.introVideoLink ? embedFor(p.introVideoLink) : null;
-  const socials = Object.entries(p.social || {}).filter(([k]) => SOCIAL[k]);
+  const bookUrl = `/artists/${p.slug}/book`;
 
   return (
     <section className="px-4 pb-24 pt-28 sm:px-6 sm:pt-32 lg:px-8">
@@ -121,7 +98,10 @@ export default function ArtistProfile() {
             </p>
           )}
 
-          <div className="mt-6">
+          <Link to={bookUrl} className="mt-6 inline-flex min-h-[48px] items-center rounded-full bg-brand px-6 font-semibold text-black transition hover:bg-brand-400">
+            Book {p.firstName} through Instant Production
+          </Link>
+          <div className="mt-4">
             <ShareProfile url={url} title={`${display} | Instant Production`} text={`${display}, ${p.category}, on Instant Production`} />
           </div>
 
@@ -144,54 +124,58 @@ export default function ArtistProfile() {
             </dl>
           )}
 
-          {p.introVideoLink && (
+          {p.introVideoEmbed && (
             <div className="mt-10">
               <h2 className="text-lg font-semibold text-white">Introduction</h2>
-              <div className="mt-3 overflow-hidden rounded-card border border-white/10 bg-black">
-                {videoEmbed ? (
-                  <div className="aspect-video">
-                    <iframe src={videoEmbed} title={`${display} introduction`} className="h-full w-full" loading="lazy"
-                      allow="accelerometer; encrypted-media; picture-in-picture" allowFullScreen />
-                  </div>
-                ) : (
-                  <a href={p.introVideoLink} target="_blank" rel="noopener noreferrer nofollow"
-                    className="flex items-center gap-2 p-4 text-brand">Watch intro video <FiExternalLink aria-hidden="true" /></a>
-                )}
+              <div className="mt-3 aspect-video overflow-hidden rounded-card border border-white/10 bg-black">
+                <iframe src={p.introVideoEmbed} title={`${display} introduction`} className="h-full w-full" loading="lazy"
+                  allow="accelerometer; encrypted-media; picture-in-picture" allowFullScreen />
               </div>
             </div>
           )}
 
-          {p.workLinks?.length > 0 && (
+          {(p.work || []).length > 0 && (
             <div className="mt-10">
               <h2 className="text-lg font-semibold text-white">Work and projects</h2>
-              <ul className="mt-3 space-y-2">
-                {p.workLinks.map((l) => (
-                  <li key={l}>
-                    <a href={l} target="_blank" rel="noopener noreferrer nofollow"
-                      className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-zinc-200 transition hover:border-brand/60">
-                      <span className="truncate">{prettyUrl(l)}</span>
-                      <FiArrowUpRight className="shrink-0 text-brand" aria-hidden="true" />
-                    </a>
-                  </li>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {p.work.filter((w) => w.kind === 'video').map((w) => (
+                  <div key={w.embed} className="aspect-video overflow-hidden rounded-xl border border-white/10 bg-black">
+                    <iframe src={w.embed} title={`${display} work sample`} className="h-full w-full" loading="lazy"
+                      allow="accelerometer; encrypted-media; picture-in-picture" allowFullScreen />
+                  </div>
                 ))}
-              </ul>
+              </div>
+              {p.work.some((w) => w.kind === 'link') && (
+                <ul className="mt-3 space-y-2">
+                  {p.work.filter((w) => w.kind === 'link').map((w, i) => (
+                    <li key={i}>
+                      <Link to={bookUrl}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-zinc-200 transition hover:border-brand/60">
+                        <span className="flex items-center gap-2"><FiLock className="text-zinc-500" aria-hidden="true" /> {w.platform} work sample</span>
+                        <span className="text-xs text-brand">Request via Instant Production</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 
-          {socials.length > 0 && (
+          {(p.socialPlatforms || []).filter((k) => SOCIAL[k]).length > 0 && (
             <div className="mt-10">
-              <h2 className="text-lg font-semibold text-white">Social media</h2>
+              <h2 className="text-lg font-semibold text-white">Active on</h2>
               <div className="mt-3 flex flex-wrap gap-2">
-                {socials.map(([k, href]) => {
+                {p.socialPlatforms.filter((k) => SOCIAL[k]).map((k) => {
                   const { label, icon: Icon } = SOCIAL[k];
                   return (
-                    <a key={k} href={href} target="_blank" rel="noopener noreferrer nofollow"
+                    <Link key={k} to={bookUrl} title={`Book ${p.firstName} through Instant Production`}
                       className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-white/10 px-4 text-sm text-zinc-200 transition hover:border-brand/60 hover:text-white">
                       <Icon aria-hidden="true" /> {label}
-                    </a>
+                    </Link>
                   );
                 })}
               </div>
+              <p className="mt-2 text-xs text-zinc-500">All bookings and collaborations go through Instant Production.</p>
             </div>
           )}
 
@@ -199,7 +183,7 @@ export default function ArtistProfile() {
             <h2 className="text-lg font-semibold text-white">Want to work with {p.firstName}?</h2>
             <p className="mt-2 text-sm text-zinc-400">Instant Production manages bookings for artists in our network. Tell us about your project.</p>
             <div className="mt-4 flex flex-wrap gap-3">
-              <Link to="/#contact" className="inline-flex min-h-[44px] items-center rounded-full bg-brand px-5 text-sm font-semibold text-black">
+              <Link to={bookUrl} className="inline-flex min-h-[44px] items-center rounded-full bg-brand px-5 text-sm font-semibold text-black">
                 Book this artist
               </Link>
               <Link to="/artist-signup" className="inline-flex min-h-[44px] items-center rounded-full border border-white/15 px-5 text-sm text-zinc-200 hover:text-white">

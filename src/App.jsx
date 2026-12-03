@@ -18,6 +18,7 @@ const ServiceDetail = lazy(() => import('./pages/ServiceDetail'));
 const ArtistSignup = lazy(() => import('./pages/ArtistSignup'));
 const ArtistEdit = lazy(() => import('./pages/ArtistSignup').then((m) => ({ default: m.ArtistEdit })));
 const ArtistProfile = lazy(() => import('./pages/ArtistProfile'));
+const BookArtist = lazy(() => import('./pages/BookArtist'));
 
 function App() {
   return (
@@ -41,6 +42,7 @@ function App() {
           <Route path="artist-signup" element={<ArtistSignup />} />
           <Route path="artist-edit" element={<ArtistEdit />} />
           <Route path="artists/:slug" element={<ArtistProfile />} />
+          <Route path="artists/:slug/book" element={<BookArtist />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

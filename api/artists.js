@@ -259,28 +259,85 @@ function validate(b, { requireEmail = true } = {}) {
   return { data: out, errors };
 }
 
+/* Everything that could let someone reach an artist directly (links, handles,
+   emails, phone numbers) stays in the private record. The public profile only
+   says WHERE the artist is active and plays their videos in place; every
+   "contact" action on the page leads to booking through Instant Production. */
+const REDACTED = '[contact via Instant Production]';
+export function redact(t) {
+  return String(t || '')
+    .replace(/[^\s@]+@[^\s@]+\.[a-z]{2,}/gi, REDACTED)
+    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, REDACTED)
+    .replace(/\b[a-z0-9-]+\.(?:com|in|net|org|io|me|co|link|ly|tv)(?:\/\S*)?/gi, REDACTED)
+    .replace(/(^|\s)@[a-z0-9._]{3,}/gi, `$1${REDACTED}`)
+    .replace(/(?:\+?\d[\d\s().-]{8,}\d)/g, REDACTED)
+    .replace(/(\[contact via Instant Production\][\s,;/|-]*){2,}/g, `${REDACTED} `);
+}
+
+function hostOf(u) {
+  try {
+    return new URL(u).hostname.replace(/^(www|m)\./, '');
+  } catch {
+    return '';
+  }
+}
+
+/* A privacy-friendly player URL, or '' when the link cannot be embedded. */
+export function embedFor(link) {
+  try {
+    const u = new URL(link);
+    const h = hostOf(link);
+    let id = '';
+    if (h === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
+    else if (h === 'youtube.com') id = u.searchParams.get('v') || (u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]+)/) || [])[1] || '';
+    if (/^[\w-]{6,20}$/.test(id)) return `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1`;
+    if (h === 'vimeo.com' && /^\/\d+/.test(u.pathname)) return `https://player.vimeo.com/video${u.pathname.match(/^\/\d+/)[0]}?title=0&byline=0&portrait=0`;
+    if (h === 'drive.google.com') {
+      const m = u.pathname.match(/\/file\/d\/([\w-]+)/);
+      if (m) return `https://drive.google.com/file/d/${m[1]}/preview`;
+    }
+  } catch {
+    /* not a URL */
+  }
+  return '';
+}
+
+const PLATFORM = [
+  [/instagram\.com$/, 'Instagram'], [/youtube\.com$|youtu\.be$/, 'YouTube'], [/imdb\.com$/, 'IMDb'],
+  [/linkedin\.com$/, 'LinkedIn'], [/drive\.google\.com$/, 'Google Drive'], [/vimeo\.com$/, 'Vimeo'],
+  [/behance\.net$/, 'Behance'], [/facebook\.com$|fb\.com$/, 'Facebook'], [/x\.com$|twitter\.com$/, 'X'],
+  [/spotify\.com$/, 'Spotify'], [/soundcloud\.com$/, 'SoundCloud'],
+];
+const platformOf = (u) => (PLATFORM.find(([re]) => re.test(hostOf(u))) || [null, 'Portfolio'])[1];
+
 function publicProfile(slug, d, createdAt) {
   return {
     slug,
     name: `${d.firstName} ${d.lastName}`,
     firstName: d.firstName,
     lastName: d.lastName,
-    stageName: d.stageName,
+    stageName: redact(d.stageName),
     category: d.category === 'Other' ? d.categoryOther : d.category,
     categoryGroup: d.category,
     categoryOther: d.categoryOther,
     details: d.details,
     city: d.city,
-    about: d.about,
+    about: redact(d.about),
     photos: d.photos,
-    introVideoLink: d.introVideoLink,
-    workLinks: d.workLinks,
-    social: d.social,
-    languages: d.languages,
-    skills: d.skills,
+    introVideoEmbed: embedFor(d.introVideoLink),
+    work: d.workLinks.map((u) => {
+      const embed = embedFor(u);
+      return embed ? { kind: 'video', embed } : { kind: 'link', platform: platformOf(u) };
+    }),
+    socialPlatforms: Object.keys(d.social || {}),
+    languages: redact(d.languages),
+    skills: redact(d.skills),
     createdAt,
   };
 }
+
+/* What only the artist (edit page) and admin see. */
+const privateLinks = (d) => ({ about: d.about, stageName: d.stageName, introVideoLink: d.introVideoLink, workLinks: d.workLinks, social: d.social, languages: d.languages, skills: d.skills });
 
 function source(body) {
   const utm = str(body.utmSource, 40).toLowerCase().replace(/[^a-z0-9._-]/g, '');
@@ -365,6 +422,7 @@ async function signup(req, res) {
     categoryGroup: data.category,
     details: data.details,
     city: data.city,
+    ...privateLinks(data),
     source: source(body),
     newsletter: true,
     editToken,
@@ -413,7 +471,14 @@ async function getForEdit(req, res) {
   const pub = await readJson(`artists/profiles/${slug}.json`);
   const priv = await findPrivate(slug);
   if (!pub || !priv || priv.data.editToken !== req.query.edit) return bad();
-  return send(res, 200, { ...pub, email: priv.data.email, phone: priv.data.phone, newsletter: priv.data.newsletter !== false });
+  const own = priv.data;
+  return send(res, 200, {
+    ...pub,
+    ...privateLinks({ ...pub, ...own, workLinks: own.workLinks || [], social: own.social || {}, introVideoLink: own.introVideoLink || '' }),
+    email: own.email,
+    phone: own.phone,
+    newsletter: own.newsletter !== false,
+  });
 }
 
 async function update(req, res) {
@@ -442,6 +507,7 @@ async function update(req, res) {
     categoryGroup: data.category,
     details: data.details,
     city: data.city,
+    ...privateLinks(data),
     newsletter: typeof body.newsletter === 'boolean' ? body.newsletter : priv.data.newsletter,
     updatedAt: now,
   };
@@ -499,6 +565,58 @@ async function getProfile(req, res) {
   return res.status(200).json(p);
 }
 
+/* ----------------------------------------------------------- bookings */
+
+async function book(req, res) {
+  let body;
+  try {
+    body = await readBody(req);
+  } catch {
+    return send(res, 400, { error: 'Bad request' });
+  }
+  if (body.website) return send(res, 200, { ok: true });
+  const slug = String(body.slug || '').toLowerCase();
+  const pub = SLUG_RE.test(slug) ? await readJson(`artists/profiles/${slug}.json`) : null;
+  if (!pub) return send(res, 404, { error: 'Artist not found.' });
+  const errors = {};
+  const b = {
+    name: str(body.name, 100),
+    company: str(body.company, 120),
+    email: str(body.email, 160).toLowerCase(),
+    phone: str(body.phone, 30),
+    project: text(body.project, 2000),
+    dates: str(body.dates, 120),
+    budget: str(body.budget, 80),
+  };
+  if (!b.name) errors.name = 'Your name is required.';
+  if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(b.email)) errors.email = 'Enter a valid email address.';
+  if (b.phone.replace(/\D/g, '').length < 10) errors.phone = 'Enter a valid phone number.';
+  if (b.project.length < 20) errors.project = 'Tell us a little about the project.';
+  if (Object.keys(errors).length) return send(res, 422, { error: 'Please fix the highlighted fields.', errors });
+  const now = new Date().toISOString();
+  const rec = { ...b, slug, artist: pub.name, category: pub.category, createdAt: now };
+  try {
+    await put(`artists/bookings/${now.slice(0, 10)}-${slug}-${crypto.randomBytes(12).toString('hex')}.json`, json(rec), { ...WRITE, allowOverwrite: false });
+  } catch (e) {
+    console.error('booking save failed', e);
+    return send(res, 500, { error: 'We could not send your request. Please try again or email us.' });
+  }
+  return send(res, 201, { ok: true });
+}
+
+async function bookings(req, res) {
+  const blobs = [];
+  let cursor;
+  do {
+    const page = await list({ prefix: 'artists/bookings/', cursor, limit: 1000 });
+    blobs.push(...page.blobs);
+    cursor = page.hasMore ? page.cursor : undefined;
+  } while (cursor);
+  const rows = (await Promise.all(blobs.map((b) => fetch(b.url, { cache: 'no-store' }).then((r) => r.json()).catch(() => null)))).filter(Boolean);
+  rows.sort((a, c) => String(c.createdAt).localeCompare(String(a.createdAt)));
+  return send(res, 200, { count: rows.length, bookings: rows });
+}
+
 /* -------------------------------------------------------------- admin */
 
 async function canAdmin(req) {
@@ -526,6 +644,8 @@ async function adminList(req, res) {
       return {
         ...pub,
         ...safe,
+        workLinks: safe.workLinks || [],
+        social: safe.social || {},
         profileUrl: `${SITE}/artists/${priv.slug}`,
         editUrl: editToken ? `${SITE}/artist-edit?t=${editToken}` : '',
       };
@@ -805,12 +925,14 @@ export default async function handler(req, res) {
     if (req.method === 'POST' && q.action === 'signup') return await signup(req, res);
     if (req.method === 'POST' && q.action === 'update') return await update(req, res);
     if (req.method === 'POST' && q.action === 'edit-link') return await requestEditLink(req, res);
+    if (req.method === 'POST' && q.action === 'book') return await book(req, res);
     if (req.method === 'GET' && q.unsubscribe) return await unsubscribe(req, res);
     if (req.method === 'GET' && q.edit) return await getForEdit(req, res);
 
-    if (q.admin || q.stats || q.mail || q.newsletter) {
+    if (q.admin || q.stats || q.mail || q.newsletter || q.bookings) {
       if (!(await canAdmin(req))) return send(res, 401, { error: 'Sign in to /admin first.' });
       if (req.method === 'GET' && q.stats) return await stats(req, res);
+      if (req.method === 'GET' && q.bookings) return await bookings(req, res);
       if (req.method === 'GET' && q.mail) return await mailOne(req, res);
       if (req.method === 'GET' && q.newsletter) return await newsletter(req, res);
       if (req.method === 'GET' && q.admin) return await adminList(req, res);

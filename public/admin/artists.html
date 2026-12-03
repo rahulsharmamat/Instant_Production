@@ -130,6 +130,11 @@
       </table>
     </div>
   </section>
+  <section id="bookSec">
+    <h2>Booking requests</h2>
+    <p class="dim" style="margin-bottom:1rem">Every "Book this artist" request from a profile. Artists' contact details are never shown on their public profiles, so all enquiries come here.</p>
+    <div style="overflow-x:auto"><table><thead><tr><th>When</th><th>Artist</th><th>From</th><th>Project</th></tr></thead><tbody id="bookRows"><tr><td colspan="4" class="dim">Loading…</td></tr></tbody></table></div>
+  </section>
   <p class="dim">Email and mobile are private: they are only shown here, to people signed in to the admin. Each row keeps the consent text the artist agreed to, with the time it was given.</p>
 </div>
 <script>
@@ -202,6 +207,7 @@ async function load() {
   }
   all = j.artists || [];
   loadStats(t);
+  loadBookings(t);
   const cats = [...new Set(all.map((a) => a.category))].sort();
   document.getElementById('cat').innerHTML = '<option value="">All types</option>' + cats.map((c) => `<option>${esc(c)}</option>`).join('');
   render();
@@ -213,6 +219,18 @@ function bars(el, obj) {
   document.getElementById(el).innerHTML = entries.length ? entries.map(([k, n]) =>
     `<div class="bar"><span>${esc(k)}</span><span class="t"><span style="width:${(n / max) * 100}%"></span></span><span class="n">${n}</span></div>`).join('')
     : '<p class="dim">None yet</p>';
+}
+async function loadBookings(t) {
+  const r = await fetch('/api/artists?bookings=1', { headers: { Authorization: `Bearer ${t}` }, cache: 'no-store' });
+  const el = document.getElementById('bookRows');
+  if (!r.ok) { el.innerHTML = '<tr><td colspan="4" class="dim">Could not load booking requests.</td></tr>'; return; }
+  const j = await r.json();
+  el.innerHTML = j.bookings.length ? j.bookings.map((b) => `<tr>
+    <td class="dim">${esc(new Date(b.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</td>
+    <td><a class="name" href="/artists/${esc(b.slug)}" target="_blank" rel="noopener">${esc(b.artist)}</a><span class="sub">${esc(b.category)}</span></td>
+    <td>${esc(b.name)}${b.company ? ` · ${esc(b.company)}` : ''}<span class="sub"><a href="mailto:${esc(b.email)}">${esc(b.email)}</a> · <a href="tel:${esc(b.phone)}">${esc(b.phone)}</a></span></td>
+    <td style="max-width:28rem">${esc(b.project)}${b.dates || b.budget ? `<span class="sub">${esc([b.dates, b.budget].filter(Boolean).join(' · '))}</span>` : ''}</td>
+  </tr>`).join('') : '<tr><td colspan="4" class="empty">No booking requests yet.</td></tr>';
 }
 async function loadStats(t) {
   const r = await fetch('/api/artists?stats=1', { headers: { Authorization: `Bearer ${t}` }, cache: 'no-store' });

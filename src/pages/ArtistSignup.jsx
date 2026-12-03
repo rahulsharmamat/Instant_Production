@@ -554,6 +554,7 @@ function ArtistForm({ mode, token, initial }) {
               <label htmlFor="about" className={labelCls}>Describe yourself and your work<Req /></label>
               <textarea id="about" rows={6} className={input} value={f.about} onChange={set('about')} maxLength={1500}
                 placeholder="Who you are, what you do best, the brands, shows or projects you have worked on, and the kind of work you want next." />
+              <p className="mt-1.5 text-xs text-zinc-500">Phone numbers, emails, handles and links are hidden on your public profile.</p>
               <div className="mt-1 flex justify-between text-xs text-zinc-500">
                 <Err msg={errors.about} />
                 <span className="ml-auto">{f.about.trim().length}/1500 (min 50)</span>
@@ -606,6 +607,7 @@ function ArtistForm({ mode, token, initial }) {
 
           <fieldset className="space-y-4">
             <legend className="mb-4 text-xs font-semibold uppercase tracking-[0.28em] text-brand">4 · Social media<span className="ml-2 normal-case tracking-normal text-zinc-500">(optional)</span></legend>
+            <p className="text-sm text-zinc-500">Your profile shows which platforms you are active on, but never the links. Brands who want to work with you book through Instant Production, so every enquiry comes through us.</p>
             <div className="grid gap-4 sm:grid-cols-2">
               {SOCIALS.map((s) => (
                 <div key={s.key} {...errAttr(`social.${s.key}`)}>
