@@ -5,8 +5,8 @@ import { FaYoutube, FaGoogleDrive } from 'react-icons/fa6';
 import PageHero from '../components/PageHero';
 import ShareProfile from '../components/ShareProfile';
 import { useSeo } from '../lib/seo';
+import { ARTIST_TYPES, CATEGORIES, EXPERIENCE, LANGUAGES, checkDetails } from '../data/artistFields';
 
-const CATEGORIES = ['Content Creator', 'Actor', 'Model', 'Anchor / Host', 'Voice-over Artist', 'Other'];
 const SOCIALS = [
   { key: 'instagram', label: 'Instagram', ph: 'instagram.com/yourhandle' },
   { key: 'youtube', label: 'YouTube', ph: 'youtube.com/@yourchannel' },
@@ -82,6 +82,64 @@ async function uploadPhoto(file, onProgress) {
     onUploadProgress: ({ percentage }) => onProgress && onProgress(percentage),
   });
   return res.url;
+}
+
+function Chips({ options, value, onToggle, multi = true, label }) {
+  return (
+    <div className="flex flex-wrap gap-2" role={multi ? 'group' : 'radiogroup'} aria-label={label}>
+      {options.map((o) => {
+        const on = multi ? value.includes(o) : value === o;
+        return (
+          <button key={o} type="button" role={multi ? 'checkbox' : 'radio'} aria-checked={on} onClick={() => onToggle(o)}
+            className={`min-h-[40px] rounded-full border px-3.5 text-sm transition ${
+              on ? 'border-brand bg-brand/15 font-medium text-brand-300' : 'border-white/10 text-zinc-300 hover:border-white/30 hover:text-white'}`}>
+            {o}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* The follow-up questions for the chosen artist type. All are required. */
+function TypeDetails({ category, details, setDetails, errors, errAttr }) {
+  const spec = ARTIST_TYPES[category];
+  if (!spec) return null;
+  const toggle = (key) => (v) =>
+    setDetails((d) => ({ ...d, [key]: d[key].includes(v) ? d[key].filter((x) => x !== v) : [...d[key], v] }));
+  return (
+    <div className="space-y-5 rounded-xl border border-brand/20 bg-brand/[0.04] p-4 sm:p-5">
+      <div {...errAttr('details.experience')}>
+        <span className={labelCls}>Experience<Req /></span>
+        <Chips multi={false} label="Experience" options={EXPERIENCE} value={details.experience}
+          onToggle={(v) => setDetails((d) => ({ ...d, experience: v }))} />
+        <Err msg={errors['details.experience']} />
+      </div>
+
+      {spec.types.length > 0 && (
+        <div {...errAttr('details.types')}>
+          <span className={labelCls}>{spec.typesLabel}<Req /></span>
+          <p className="mb-2 text-xs text-zinc-500">{spec.typesHint}</p>
+          <Chips label={spec.typesLabel} options={spec.types} value={details.types} onToggle={toggle('types')} />
+          <input className={`${input} mt-3`} value={details.typesOther} maxLength={80}
+            onChange={(e) => setDetails((d) => ({ ...d, typesOther: e.target.value }))}
+            placeholder="Something else? Type it here" aria-label={`${spec.typesLabel}, other`} />
+          <Err msg={errors['details.types']} />
+        </div>
+      )}
+
+      {spec.languages && (
+        <div {...errAttr('details.languages')}>
+          <span className={labelCls}>{spec.languagesLabel}<Req /></span>
+          <Chips label={spec.languagesLabel} options={LANGUAGES} value={details.languages} onToggle={toggle('languages')} />
+          <input className={`${input} mt-3`} value={details.languagesOther} maxLength={80}
+            onChange={(e) => setDetails((d) => ({ ...d, languagesOther: e.target.value }))}
+            placeholder="Another language? Type it here" aria-label={`${spec.languagesLabel}, other`} />
+          <Err msg={errors['details.languages']} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 /* Asks for the edit link by email when the artist has no (valid) link. */
@@ -171,6 +229,13 @@ function ArtistForm({ mode, token, initial }) {
     email: initial?.email || '', phone: initial?.phone || '', city: initial?.city || '', about: initial?.about || '',
     languages: initial?.languages || '', skills: initial?.skills || '', introVideoLink: initial?.introVideoLink || '', website: '',
   }));
+  const [details, setDetails] = useState(() => ({
+    experience: initial?.details?.experience || '',
+    types: initial?.details?.types || [],
+    typesOther: initial?.details?.typesOther || '',
+    languages: initial?.details?.languages || [],
+    languagesOther: initial?.details?.languagesOther || '',
+  }));
   const [videoSource, setVideoSource] = useState(() => videoHost(initial?.introVideoLink || '') || 'youtube');
   const [workLinks, setWorkLinks] = useState(initial?.workLinks?.length ? initial.workLinks : ['']);
   const [social, setSocial] = useState(initial?.social || {});
@@ -210,6 +275,7 @@ function ArtistForm({ mode, token, initial }) {
     const e = {};
     if (!f.category) e.category = 'Choose what kind of artist you are.';
     if (f.category === 'Other' && !f.categoryOther.trim()) e.categoryOther = 'Tell us what you do.';
+    if (f.category) Object.assign(e, checkDetails(f.category, details).errors);
     if (!f.firstName.trim()) e.firstName = 'First name is required.';
     if (!f.lastName.trim()) e.lastName = 'Last name is required.';
     if (!editing && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(f.email.trim())) e.email = 'Enter a valid email address.';
@@ -242,6 +308,7 @@ function ArtistForm({ mode, token, initial }) {
       ...f,
       workLinks,
       social,
+      details,
       photos: photos.filter((p) => p.url).map((p) => p.url),
     };
     let url = '/api/artists?action=signup';
@@ -339,7 +406,10 @@ function ArtistForm({ mode, token, initial }) {
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Artist type">
                 {CATEGORIES.map((c) => (
                   <button key={c} type="button" role="radio" aria-checked={f.category === c}
-                    onClick={() => setF((s) => ({ ...s, category: c }))}
+                    onClick={() => {
+                      if (c !== f.category) setDetails((d) => ({ ...d, types: [], typesOther: '', languages: d.languages, languagesOther: d.languagesOther }));
+                      setF((s) => ({ ...s, category: c }));
+                    }}
                     className={`min-h-[44px] rounded-full border px-4 text-sm transition ${
                       f.category === c ? 'border-brand bg-brand font-medium text-black'
                         : 'border-white/10 text-zinc-300 hover:border-white/30 hover:text-white'}`}>
@@ -350,9 +420,14 @@ function ArtistForm({ mode, token, initial }) {
               <Err msg={errors.category} />
               {f.category === 'Other' && (
                 <div className="mt-3" {...errAttr('categoryOther')}>
-                  <input className={input} placeholder="e.g. Dancer, Stand-up comic, Musician" value={f.categoryOther}
+                  <input className={input} placeholder="What do you do? e.g. Magician, Influencer manager, Photographer" value={f.categoryOther}
                     onChange={set('categoryOther')} aria-label="What kind of artist" maxLength={60} />
                   <Err msg={errors.categoryOther} />
+                </div>
+              )}
+              {f.category && (
+                <div className="mt-4">
+                  <TypeDetails category={f.category} details={details} setDetails={setDetails} errors={errors} errAttr={errAttr} />
                 </div>
               )}
             </div>
@@ -509,7 +584,7 @@ function ArtistForm({ mode, token, initial }) {
 
             <div className="grid gap-5 sm:grid-cols-2">
               <div>
-                <label htmlFor="languages" className={labelCls}>Languages you speak<Opt /></label>
+                <label htmlFor="languages" className={labelCls}>Other languages you speak<Opt /></label>
                 <input id="languages" className={input} value={f.languages} onChange={set('languages')} maxLength={160}
                   placeholder="Hindi, English, Punjabi" />
               </div>

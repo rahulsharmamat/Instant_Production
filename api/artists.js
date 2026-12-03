@@ -37,6 +37,7 @@ import crypto from 'node:crypto';
 import { put, head, list, del } from '@vercel/blob';
 import { handleUploadPresigned } from '@vercel/blob/client';
 import { issueSignedToken } from '@vercel/blob';
+import { CATEGORIES, checkDetails } from '../src/data/artistFields.js';
 
 const REPO = 'rahulsharmamat/Instant_Production';
 const SITE = 'https://instantproduction.in';
@@ -47,7 +48,6 @@ const CONTACT_EMAIL = 'instantproduction.in@gmail.com';
    welcome or edit link to their own inbox. */
 const MAIL_HOOK = process.env.ARTISTS_MAIL_WEBHOOK || 'https://hireonixai.app.n8n.cloud/webhook/instant-production-artist-mail';
 
-export const CATEGORIES = ['Content Creator', 'Actor', 'Model', 'Anchor / Host', 'Voice-over Artist', 'Other'];
 
 const SOCIAL_KEYS = ['instagram', 'youtube', 'linkedin', 'x', 'facebook', 'other'];
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -206,6 +206,9 @@ function validate(b, { requireEmail = true } = {}) {
   if (!out.category) errors.category = 'Choose what kind of artist you are.';
   out.categoryOther = out.category === 'Other' ? str(b.categoryOther, 60) : '';
   if (out.category === 'Other' && !out.categoryOther) errors.categoryOther = 'Tell us what you do.';
+  const det = checkDetails(out.category, b.details);
+  out.details = det.details;
+  if (out.category) Object.assign(errors, det.errors);
 
   out.firstName = str(b.firstName, 60);
   out.lastName = str(b.lastName, 60);
@@ -264,6 +267,7 @@ function publicProfile(slug, d, createdAt) {
     category: d.category === 'Other' ? d.categoryOther : d.category,
     categoryGroup: d.category,
     categoryOther: d.categoryOther,
+    details: d.details,
     city: d.city,
     about: d.about,
     photos: d.photos,
@@ -357,6 +361,7 @@ async function signup(req, res) {
     phone: data.phone,
     category: data.category === 'Other' ? data.categoryOther : data.category,
     categoryGroup: data.category,
+    details: data.details,
     city: data.city,
     source: source(body),
     newsletter: true,
@@ -433,6 +438,7 @@ async function update(req, res) {
     phone: data.phone,
     category: next.category,
     categoryGroup: data.category,
+    details: data.details,
     city: data.city,
     newsletter: typeof body.newsletter === 'boolean' ? body.newsletter : priv.data.newsletter,
     updatedAt: now,
@@ -536,6 +542,8 @@ async function stats(req, res) {
   const bySource = {};
   const byCity = {};
   const byDay = {};
+  const subtypes = Object.fromEntries(CATEGORIES.map((c) => [c, {}]));
+  const experience = Object.fromEntries(CATEGORIES.map((c) => [c, { Fresher: 0, Experienced: 0 }]));
   for (let i = 29; i >= 0; i--) byDay[new Date(now - i * day).toISOString().slice(0, 10)] = 0;
   let last7 = 0;
   let last30 = 0;
@@ -544,6 +552,11 @@ async function stats(req, res) {
     const group = CATEGORIES.includes(p.categoryGroup) ? p.categoryGroup : CATEGORIES.includes(p.category) ? p.category : 'Other';
     byCategory[group] += 1;
     if (group === 'Other') otherTypes[p.category || 'Other'] = (otherTypes[p.category || 'Other'] || 0) + 1;
+    const det = p.details || {};
+    if (det.experience && experience[group][det.experience] !== undefined) experience[group][det.experience] += 1;
+    for (const t of [...(det.types || []), ...(det.typesOther ? [`Other: ${det.typesOther}`] : [])]) {
+      subtypes[group][t] = (subtypes[group][t] || 0) + 1;
+    }
     bySource[p.source || 'direct'] = (bySource[p.source || 'direct'] || 0) + 1;
     const city = (p.city || 'Unknown').trim();
     byCity[city] = (byCity[city] || 0) + 1;
@@ -563,6 +576,8 @@ async function stats(req, res) {
     newsletterSubscribed: subscribed,
     byCategory,
     otherTypes: sorted(otherTypes),
+    subtypes: Object.fromEntries(Object.entries(subtypes).map(([k, v]) => [k, sorted(v)])),
+    experience,
     bySource: sorted(bySource),
     topCities: Object.fromEntries(Object.entries(sorted(byCity)).slice(0, 10)),
     byDay,
@@ -641,17 +656,24 @@ function editLinkEmail(p) {
 
 /* Words that mark a post as useful for each kind of artist, matched against
    the post's category, tags, keywords and title. "Other" gets every post. */
+const CREATOR_WORDS = ['instagram', 'youtube', 'reel', 'shorts', 'creator', 'influencer', 'social', 'content', 'ugc', 'linkedin', 'organic', 'reach', 'hook', 'algorithm', 'audience', 'collab'];
 const FIELD_WORDS = {
-  'Content Creator': ['instagram', 'youtube', 'reel', 'shorts', 'creator', 'influencer', 'social', 'content', 'ugc', 'linkedin', 'organic', 'reach', 'hook', 'algorithm', 'audience', 'collab'],
+  'Content Creator': CREATOR_WORDS,
   Actor: ['video', 'film', 'shoot', 'video production', 'casting', 'talent', 'storytelling', 'script', 'commercial', 'acting', 'actor'],
   Model: ['shoot', 'photo', 'product', 'beauty', 'fashion', 'campaign', 'catalog', 'd2c', 'visual', 'model'],
   'Anchor / Host': ['anchor', 'host', 'presenter', 'fintech', 'finance', 'explainer', 'video', 'webinar', 'live', 'talking head'],
   'Voice-over Artist': ['voice', 'audio', 'podcast', 'dubbing', 'narration', 'explainer', 'sound', 'ai video'],
+  Dancer: [...CREATOR_WORDS, 'dance', 'music', 'event'],
+  'Stand-up Comedian': [...CREATOR_WORDS, 'comedy', 'humour', 'humor', 'event', 'show'],
+  Musician: [...CREATOR_WORDS, 'music', 'audio', 'jingle', 'sound', 'song'],
 };
 
-function postsFor(group, posts) {
-  const words = FIELD_WORDS[group];
-  if (!words) return posts;
+function postsFor(group, posts, details) {
+  const base = FIELD_WORDS[group];
+  if (!base) return posts;
+  // The artist's own niche or style words sharpen the match, e.g. a finance creator.
+  const own = (details?.types || []).flatMap((t) => t.toLowerCase().split(/[\s/()…,]+/)).filter((w) => w.length > 3);
+  const words = [...base, ...own];
   return posts.filter((p) => {
     const hay = [p.category, p.title, ...(p.tags || []), ...(p.keywords || [])].join(' ').toLowerCase();
     return words.some((w) => hay.includes(w));
@@ -723,7 +745,7 @@ async function newsletter(req, res) {
     .filter((p) => !only || p.email === only)
     .map((p) => {
       const group = CATEGORIES.includes(p.categoryGroup) ? p.categoryGroup : 'Other';
-      const picked = postsFor(group, fresh).slice(0, 5);
+      const picked = postsFor(group, fresh, p.details).slice(0, 5);
       const extra = fresh.filter((x) => !picked.includes(x)).slice(0, picked.length ? 2 : 3);
       return { to: p.email, category: group, matched: picked.length, ...newsletterEmail(p, picked, extra) };
     });

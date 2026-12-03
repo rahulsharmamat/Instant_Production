@@ -4,6 +4,7 @@ import { FiArrowUpRight, FiExternalLink, FiMapPin } from 'react-icons/fi';
 import { FaInstagram, FaYoutube, FaLinkedinIn, FaXTwitter, FaFacebookF, FaGlobe } from 'react-icons/fa6';
 import ShareProfile from '../components/ShareProfile';
 import { SITE_URL, useSeo } from '../lib/seo';
+import { detailTags } from '../data/artistFields';
 
 const SOCIAL = {
   instagram: { label: 'Instagram', icon: FaInstagram },
@@ -105,7 +106,20 @@ export default function ArtistProfile() {
           <p className="text-xs font-semibold uppercase tracking-eyebrow text-brand">{p.category}</p>
           <h1 className="mt-3 text-4xl font-semibold leading-tight text-white sm:text-5xl">{display}</h1>
           {p.stageName && <p className="mt-1 text-zinc-400">{p.name}</p>}
-          <p className="mt-3 flex items-center gap-1.5 text-zinc-400"><FiMapPin aria-hidden="true" /> {p.city}</p>
+          <p className="mt-3 flex items-center gap-1.5 text-zinc-400"><FiMapPin aria-hidden="true" /> {p.city}
+            {p.details?.experience && <span className="ml-2 rounded-full border border-white/10 px-2.5 py-0.5 text-xs text-zinc-300">{p.details.experience}</span>}</p>
+          {detailTags(p.details).length > 0 && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {detailTags(p.details).map((t) => (
+                <span key={t} className="rounded-full bg-brand/10 px-3 py-1 text-xs font-medium text-brand-300">{t}</span>
+              ))}
+            </div>
+          )}
+          {(p.details?.languages?.length > 0 || p.details?.languagesOther) && (
+            <p className="mt-3 text-sm text-zinc-400">
+              Works in: {[...(p.details.languages || []), p.details.languagesOther].filter(Boolean).join(', ')}
+            </p>
+          )}
 
           <div className="mt-6">
             <ShareProfile url={url} title={`${display} | Instant Production`} text={`${display}, ${p.category}, on Instant Production`} />

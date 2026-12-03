@@ -54,7 +54,8 @@ export default async function handler(req, res) {
   if (p && !p.hidden) {
     const display = p.stageName || p.name;
     const title = `${display} | ${p.category} | Instant Production`;
-    const desc = `${p.category} based in ${p.city}. ${String(p.about || '').slice(0, 150)}`.trim();
+    const kinds = (p.details?.types || []).slice(0, 3).join(', ');
+    const desc = `${p.details?.experience ? `${p.details.experience} ` : ''}${p.category}${kinds ? ` (${kinds})` : ''} based in ${p.city}. ${String(p.about || '').slice(0, 130)}`.trim();
     const url = `${SITE}/artists/${slug}`;
     const image = p.photos && p.photos[0] ? p.photos[0] : `${SITE}/og-image.jpg`;
 

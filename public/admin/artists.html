@@ -112,6 +112,8 @@
       <div><h2 style="font-size:.85rem">Where they came from</h2><div id="bySrc"></div></div>
       <div><h2 style="font-size:.85rem">Top cities</h2><div id="byCity"></div></div>
     </div>
+    <h2 style="font-size:.85rem;margin-top:1.25rem">Inside each type</h2>
+    <div id="subtypes" style="display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr))"></div>
     <h2 style="font-size:.85rem;margin-top:1.25rem">Sign-ups per day, last 30 days</h2>
     <div id="byDay" style="display:flex;align-items:flex-end;gap:3px;height:90px;margin-top:.5rem"></div>
   </section>
@@ -155,7 +157,10 @@ function render() {
       <td><a href="mailto:${esc(a.email)}">${esc(a.email)}</a>
         <span class="sub"><a href="tel:${esc(a.phone)}">${esc(a.phone)}</a> &middot;
         <a href="https://wa.me/${esc(String(a.phone).replace(/\D/g, ''))}" target="_blank" rel="noopener">WhatsApp</a></span></td>
-      <td><span class="tag">${esc(a.category)}</span></td>
+      <td><span class="tag">${esc(a.category)}</span>
+        ${a.details && a.details.experience ? `<span class="tag platform-tag">${esc(a.details.experience)}</span>` : ''}
+        <span class="sub">${esc([...(a.details?.types || []), a.details?.typesOther].filter(Boolean).join(', '))}</span>
+        ${(a.details?.languages || []).length || a.details?.languagesOther ? `<span class="sub">Languages: ${esc([...(a.details.languages || []), a.details.languagesOther].filter(Boolean).join(', '))}</span>` : ''}</td>
       <td>${esc(a.city)}</td>
       <td>${(a.workLinks || []).map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(l.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40))}</a>`).join('<br>')}
         ${a.introVideoLink ? `<span class="sub">Intro video: <a href="${esc(a.introVideoLink)}" target="_blank" rel="noopener">watch</a></span>` : ''}
@@ -167,7 +172,12 @@ function render() {
 }
 
 function csv() {
-  const cols = ['name','stageName','email','phone','category','city','languages','skills','source','newsletter','profileUrl','workLinks','introVideoLink','createdAt'];
+  const cols = ['name','stageName','email','phone','category','experience','subtypes','actingLanguages','city','languages','skills','source','newsletter','profileUrl','workLinks','introVideoLink','createdAt'];
+  all.forEach((a) => {
+    a.experience = a.details?.experience || '';
+    a.subtypes = [...(a.details?.types || []), a.details?.typesOther].filter(Boolean).join('; ');
+    a.actingLanguages = [...(a.details?.languages || []), a.details?.languagesOther].filter(Boolean).join('; ');
+  });
   const cell = (v) => `"${String(Array.isArray(v) ? v.join(' ') : v ?? '').replace(/"/g, '""')}"`;
   const body = [cols.join(','), ...all.map((a) => cols.map((c) => cell(a[c])).join(','))].join('\n');
   const link = document.createElement('a');
@@ -217,6 +227,12 @@ async function loadStats(t) {
   bars('byCat', cats);
   if (Object.keys(s.otherTypes || {}).length) {
     document.getElementById('byCat').insertAdjacentHTML('beforeend', `<p class="dim" style="margin-top:.4rem">Other: ${Object.entries(s.otherTypes).map(([k, n]) => `${esc(k)} (${n})`).join(', ')}</p>`);
+  }
+  document.getElementById('subtypes').innerHTML = Object.entries(s.subtypes || {})
+    .filter(([cat]) => s.byCategory[cat])
+    .map(([cat, types]) => `<div><p style="margin:0 0 .3rem;font-weight:600">${esc(cat)} <span class="dim">(${s.byCategory[cat]} · ${s.experience[cat].Fresher} fresher, ${s.experience[cat].Experienced} experienced)</span></p><div id="st-${cat.replace(/[^a-z]/gi, '')}"></div></div>`).join('') || '<p class="dim">None yet</p>';
+  for (const [cat, types] of Object.entries(s.subtypes || {})) {
+    if (s.byCategory[cat]) bars(`st-${cat.replace(/[^a-z]/gi, '')}`, types);
   }
   bars('bySrc', s.bySource);
   bars('byCity', s.topCities);
