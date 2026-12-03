@@ -643,7 +643,7 @@ function editLinkEmail(p) {
    the post's category, tags, keywords and title. "Other" gets every post. */
 const FIELD_WORDS = {
   'Content Creator': ['instagram', 'youtube', 'reel', 'shorts', 'creator', 'influencer', 'social', 'content', 'ugc', 'linkedin', 'organic', 'reach', 'hook', 'algorithm', 'audience', 'collab'],
-  Actor: ['video', 'film', 'shoot', 'production', 'casting', 'talent', 'storytelling', 'script', 'commercial', 'performance'],
+  Actor: ['video', 'film', 'shoot', 'video production', 'casting', 'talent', 'storytelling', 'script', 'commercial', 'acting', 'actor'],
   Model: ['shoot', 'photo', 'product', 'beauty', 'fashion', 'campaign', 'catalog', 'd2c', 'visual', 'model'],
   'Anchor / Host': ['anchor', 'host', 'presenter', 'fintech', 'finance', 'explainer', 'video', 'webinar', 'live', 'talking head'],
   'Voice-over Artist': ['voice', 'audio', 'podcast', 'dubbing', 'narration', 'explainer', 'sound', 'ai video'],
