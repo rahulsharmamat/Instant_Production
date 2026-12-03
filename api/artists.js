@@ -555,11 +555,33 @@ async function unsubscribe(req, res) {
   return page('You are unsubscribed', 'You will not get the weekly Instant Production email any more. Your artist profile stays live, and you can turn the email back on from your edit page.');
 }
 
+/* Profiles made before contact details were hidden still hold raw links in
+   their public file. Move those into the private record and rewrite the public
+   file in the new shape. Runs once, the first time such a profile is viewed. */
+async function upgradeLegacy(slug, p) {
+  const raw = {
+    firstName: p.firstName, lastName: p.lastName, stageName: p.stageName || '', category: p.categoryGroup || p.category,
+    categoryOther: p.categoryOther || '', details: p.details, city: p.city, about: p.about || '', photos: p.photos || [],
+    introVideoLink: p.introVideoLink || '', workLinks: p.workLinks || [], social: p.social || {},
+    languages: p.languages || '', skills: p.skills || '',
+  };
+  const next = { ...publicProfile(slug, raw, p.createdAt), ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}) };
+  try {
+    const priv = await findPrivate(slug);
+    if (priv) await put(priv.pathname, json({ ...priv.data, ...privateLinks(raw) }), { ...WRITE, allowOverwrite: true });
+    await put(`artists/profiles/${slug}.json`, json(next), { ...WRITE, allowOverwrite: true, cacheControlMaxAge: 60 });
+  } catch (e) {
+    console.error('legacy upgrade failed', slug, e.message);
+  }
+  return next;
+}
+
 async function getProfile(req, res) {
   const slug = String(req.query.slug || '').toLowerCase();
   if (!SLUG_RE.test(slug)) return send(res, 404, { error: 'Not found' });
-  const p = await readJson(`artists/profiles/${slug}.json`);
+  let p = await readJson(`artists/profiles/${slug}.json`);
   if (!p || p.hidden) return send(res, 404, { error: 'Not found' });
+  if ('workLinks' in p || 'social' in p || 'introVideoLink' in p) p = await upgradeLegacy(slug, p);
   res.setHeader('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   return res.status(200).json(p);
