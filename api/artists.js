@@ -44,7 +44,7 @@ const SOCIAL_KEYS = ['instagram', 'youtube', 'linkedin', 'x', 'facebook', 'other
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'];
 const MAX_PHOTO = 10 * 1024 * 1024;
-const MAX_VIDEO = 200 * 1024 * 1024;
+const MAX_VIDEO = 50 * 1024 * 1024;
 const RESERVED = new Set(['join', 'signup', 'sign-up', 'admin', 'api', 'new']);
 
 /* ------------------------------------------------------------ helpers */

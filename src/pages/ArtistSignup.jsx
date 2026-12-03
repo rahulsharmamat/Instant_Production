@@ -16,7 +16,7 @@ const SOCIALS = [
 ];
 const MAX_PHOTOS = 6;
 const MAX_PHOTO_MB = 10;
-const MAX_VIDEO_MB = 200;
+const MAX_VIDEO_MB = 50;
 
 const CONSENT_TEXT =
   'I confirm the details, photos and videos I have submitted are mine and accurate, and that I am 18 or older (or the parent/guardian of the artist). ' +
@@ -38,7 +38,27 @@ function Err({ msg }) {
   return msg ? <p role="alert" className="mt-1.5 text-sm text-red-400">{msg}</p> : null;
 }
 
+/* Phone photos are often 5-10 MB. Shrink to 1600px on the long side as JPEG
+   before upload: plenty for a profile, and it keeps the Blob store (1 GB on
+   the current plan) from filling up. Falls back to the original on any error. */
+async function shrinkPhoto(file) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch {
+    return file;
+  }
+}
+
 async function uploadFile(file, kind, onProgress) {
+  if (kind === 'photo') file = await shrinkPhoto(file);
   const { uploadPresigned } = await import('@vercel/blob/client');
   const ext = (file.name.split('.').pop() || (kind === 'video' ? 'mp4' : 'jpg')).toLowerCase().replace(/[^a-z0-9]/g, '');
   const res = await uploadPresigned(`artists/media/${kind}/${kind}.${ext}`, file, {
@@ -328,7 +348,7 @@ export default function ArtistSignup() {
             <div>
               <span className={labelCls}>Introduction video<Opt /></span>
               <p className="mb-3 text-sm text-zinc-500">
-                A 30 to 90 second video of you introducing yourself, facing the camera. Upload it (MP4 or MOV, up to {MAX_VIDEO_MB} MB) or paste a YouTube / Google Drive link.
+                A 30 to 90 second video of you introducing yourself, facing the camera. Upload it (MP4 or MOV, up to {MAX_VIDEO_MB} MB) or, for longer or bigger videos, paste a YouTube or Google Drive link.
               </p>
               {video ? (
                 <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm">
