@@ -101,6 +101,13 @@
     <div style="overflow-x:auto"><table id="pages"></table></div>
   </section>
 
+  <section id="artistsSec">
+    <h2>Artist sign-ups</h2>
+    <p class="muted">Creators, actors and other artists who signed up at /artist-signup. <a href="/admin/artists.html">Full list and breakdown &rarr;</a></p>
+    <div class="cards" id="artistCards"><div class="card"><div class="k">Artists</div><div class="v"><span class="skel" style="display:block;width:3rem"></span></div></div></div>
+    <div id="artistNote"></div>
+  </section>
+
   <section id="traffic">
     <h2>Visitors</h2>
     <p class="muted">From Vercel Analytics. Cookieless, unsampled.</p>
@@ -278,6 +285,23 @@ fetch('/api/analytics', { cache: 'no-store' })
     document.querySelector('.wrap').insertAdjacentHTML('afterbegin',
       `<div class="note bad"><strong>Could not load /api/analytics.</strong> ${esc(e.message)}</div>`);
   });
+</script>
+<script>
+(async () => {
+  const esc2 = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  let token = '';
+  for (const k of ['decap-cms-user', 'netlify-cms-user']) {
+    try { const u = JSON.parse(localStorage.getItem(k) || 'null'); if (u && u.token) token = u.token; } catch {}
+  }
+  const cards = document.getElementById('artistCards');
+  if (!token) { cards.innerHTML = ''; document.getElementById('artistNote').innerHTML = '<div class="note">Sign in at <a href="/admin/">/admin</a> to see artist sign-ups.</div>'; return; }
+  const r = await fetch('/api/artists?stats=1', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }).catch(() => null);
+  if (!r || !r.ok) { cards.innerHTML = ''; document.getElementById('artistNote').innerHTML = '<div class="note bad">Could not load artist sign-ups.</div>'; return; }
+  const s = await r.json();
+  const card = (k, v, sub) => `<div class="card"><div class="k">${esc2(k)}</div><div class="v">${v}</div>${sub ? `<div class="s">${esc2(sub)}</div>` : ''}</div>`;
+  cards.innerHTML = card('All artists', s.total, `${s.last7} this week · ${s.last30} in 30 days`) +
+    Object.entries(s.byCategory).map(([k, v]) => card(k, v)).join('');
+})();
 </script>
 </body>
 </html>

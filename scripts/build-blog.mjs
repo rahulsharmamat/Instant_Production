@@ -30,7 +30,7 @@ const SITE = 'https://instantproduction.in';
 /* Routes that exist regardless of content. Blog posts are appended. */
 const STATIC_ROUTES = [
   ['/', 1.0], ['/services', 0.9], ['/portfolio', 0.9], ['/industries', 0.85],
-  ['/blog', 0.8], ['/about', 0.7], ['/contact', 0.7],
+  ['/blog', 0.8], ['/artist-signup', 0.6], ['/about', 0.7], ['/contact', 0.7],
   ['/services/ai-content-strategy', 0.8], ['/services/ai-videos', 0.8],
   ['/services/ai-generated-ads', 0.8], ['/services/video-production', 0.8],
   ['/services/social-media-growth', 0.8], ['/services/influencer-marketing', 0.8],
@@ -415,6 +415,16 @@ function main() {
   fs.writeFileSync(
     OUT_DATA,
     `${banner}export const generatedPosts = ${JSON.stringify(live.map(({ file, ...p }) => p), null, 2)};\n`,
+  );
+
+  // Small public feed of live posts. The artist newsletter (api/artists.js)
+  // reads it to pick each week's posts; it is rebuilt with every deploy.
+  fs.writeFileSync(
+    path.join(path.dirname(OUT_SITEMAP), 'blog-feed.json'),
+    JSON.stringify(live.slice(0, 60).map((p) => ({
+      slug: p.slug, title: p.title, excerpt: p.excerpt, category: p.category,
+      tags: p.tags, keywords: p.keywords || [], publishAt: p.publishAt, cover: p.cover,
+    }))),
   );
 
   const urls = [

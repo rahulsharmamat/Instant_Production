@@ -1,26 +1,36 @@
 /**
- * /api/artists: artist sign-up, public profiles and the admin list.
+ * /api/artists: artist sign-up, profile editing, the weekly newsletter and
+ * sign-up analytics.
  *
- *   POST ?action=upload   Vercel Blob presigned-upload handshake for photos and
- *                         the intro video. The browser uploads straight to Blob;
- *                         nothing large passes through this function.
- *   POST ?action=signup   JSON body. Validates every required field, then writes
- *                         the profile. Returns {slug, url}.
- *   GET  ?slug=...        The public profile. Never includes email or phone.
- *   DELETE ?admin=1&slug= Removes a profile, its contact record and its media
- *                         (for removal requests). Same auth as the admin list.
- *   GET  ?admin=1         Every sign-up WITH contact details. Needs
- *                         Authorization: Bearer <GitHub token> for an account
- *                         that can push to the site repo (the /admin sign-in).
+ * PUBLIC
+ *   POST ?action=upload      Vercel Blob presigned-upload handshake for photos.
+ *   POST ?action=signup      Create a profile. Returns {slug, url, editUrl}.
+ *   GET  ?slug=...           Public profile. Never includes email or phone.
+ *   GET  ?edit=TOKEN         Profile + phone for the artist's own edit page.
+ *   POST ?action=update      {token, ...fields}. Edits a profile. There is no
+ *                            self-service delete: artists email us instead.
+ *   POST ?action=edit-link   {email}. Asks n8n to email the artist their edit
+ *                            link. Always answers ok, so it cannot be used to
+ *                            find out who has signed up.
+ *   GET  ?unsubscribe=TOKEN  Stops the weekly newsletter. Returns a small page.
  *
- * STORAGE: the project's Vercel Blob store (BLOB_STORE_ID, authenticated with
- * Vercel OIDC, so no token lives anywhere). Layout:
- *   artists/media/...                  photos and videos (public URLs)
- *   artists/profiles/{slug}.json       public profile
- *   artists/private/{slug}-{random}.json   contact details + consent record.
- *        The random part is 32 hex chars and is never sent to a browser; only
- *        this function, listing the folder with its own credential, can find it.
- *   artists/emails/{hmac}.json         one-account-per-email guard
+ * ADMIN  (Authorization: Bearer <GitHub token that can push to the site repo>;
+ *         the /admin sign-in in a browser, the "GitHub account" credential in n8n)
+ *   GET    ?admin=1          Every sign-up with contact details.
+ *   GET    ?stats=1          Sign-up analytics: totals, by type, by day, by source.
+ *   DELETE ?admin=1&slug=    Remove a profile (after an artist asks by email).
+ *   GET    ?mail=welcome|edit-link&email=   One ready-to-send email for n8n.
+ *   GET    ?newsletter=1     This week's newsletter, one email per subscriber.
+ *
+ * STORAGE: the project's public Vercel Blob store, OIDC-authenticated.
+ *   artists/media/photo/...              photos
+ *   artists/profiles/{slug}.json         public profile
+ *   artists/private/{slug}-{32 hex}.json contact details, consent, tokens. The
+ *        random part is never sent to a browser; only this function finds it,
+ *        by listing the folder with its own credential.
+ *   artists/emails/{hash}.json           {slug}: one profile per email
+ *   artists/tokens/{sha256}.json         {slug, type}: edit and unsubscribe links
+ *   artists/mailstate/{slug}.json        when the last edit-link email went out
  */
 
 import crypto from 'node:crypto';
@@ -30,22 +40,21 @@ import { issueSignedToken } from '@vercel/blob';
 
 const REPO = 'rahulsharmamat/Instant_Production';
 const SITE = 'https://instantproduction.in';
+const CONTACT_EMAIL = 'instantproduction.in@gmail.com';
+/* n8n "Instant Production | Artist emails" webhook. It only receives an email
+   address and a kind; n8n then asks this API (authenticated) for the email
+   itself, so calling the URL directly can at most re-send an artist's own
+   welcome or edit link to their own inbox. */
+const MAIL_HOOK = process.env.ARTISTS_MAIL_WEBHOOK || 'https://hireonixai.app.n8n.cloud/webhook/instant-production-artist-mail';
 
-export const CATEGORIES = [
-  'Content Creator',
-  'Actor',
-  'Model',
-  'Anchor / Host',
-  'Voice-over Artist',
-  'Other',
-];
+export const CATEGORIES = ['Content Creator', 'Actor', 'Model', 'Anchor / Host', 'Voice-over Artist', 'Other'];
 
 const SOCIAL_KEYS = ['instagram', 'youtube', 'linkedin', 'x', 'facebook', 'other'];
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'];
 const MAX_PHOTO = 10 * 1024 * 1024;
-const MAX_VIDEO = 50 * 1024 * 1024;
-const RESERVED = new Set(['join', 'signup', 'sign-up', 'admin', 'api', 'new']);
+const RESERVED = new Set(['join', 'signup', 'sign-up', 'admin', 'api', 'new', 'edit']);
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
+const TOKEN_RE = /^[0-9a-f]{48}$/;
 
 /* ------------------------------------------------------------ helpers */
 
@@ -58,6 +67,11 @@ function send(res, status, body) {
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, max) : '');
 const text = (v, max = 2000) =>
   typeof v === 'string' ? v.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, max) : '';
+const esc = (s) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const json = (o) => JSON.stringify(o, null, 2);
+const WRITE = { access: 'public', contentType: 'application/json', addRandomSuffix: false };
 
 function httpUrl(v) {
   const s = str(v, 500);
@@ -71,6 +85,14 @@ function httpUrl(v) {
   }
 }
 
+/* Intro videos are links only: YouTube or Google Drive. */
+function videoUrl(v) {
+  const u = httpUrl(v);
+  if (!u) return u;
+  const h = new URL(u).hostname.replace(/^(www|m)\./, '');
+  return ['youtube.com', 'youtu.be', 'drive.google.com'].includes(h) ? u : null;
+}
+
 function slugify(first, last) {
   const base = `${first} ${last}`
     .normalize('NFKD')
@@ -82,15 +104,14 @@ function slugify(first, last) {
   return base || 'artist';
 }
 
-/* Media must be a file this flow uploaded into our own store. */
-function ownMedia(url, kind) {
+function ownPhoto(url) {
   if (typeof url !== 'string') return false;
   try {
     const u = new URL(url);
     return (
       u.protocol === 'https:' &&
       /\.public\.blob\.vercel-storage\.com$/.test(u.hostname) &&
-      u.pathname.startsWith(`/artists/media/${kind}/`)
+      u.pathname.startsWith('/artists/media/photo/')
     );
   } catch {
     return false;
@@ -117,9 +138,39 @@ async function exists(pathname) {
   }
 }
 
-function emailKey(email) {
-  const secret = process.env.BLOB_STORE_ID || 'instant-production';
-  return crypto.createHmac('sha256', secret).update(email.toLowerCase()).digest('hex').slice(0, 40);
+const emailKey = (email) => `artists/emails/${sha(`ip-artist:${email.toLowerCase()}`).slice(0, 40)}.json`;
+const tokenKey = (token) => `artists/tokens/${sha(`ip-token:${token}`)}.json`;
+
+/* The private record for a slug: {pathname, url, data}. */
+async function findPrivate(slug) {
+  const page = await list({ prefix: `artists/private/${slug}-` });
+  const re = new RegExp(`^artists/private/${slug}-[0-9a-f]{32}\\.json$`);
+  const b = page.blobs.find((x) => re.test(x.pathname));
+  if (!b) return null;
+  const r = await fetch(`${b.url}?v=${Date.now()}`, { cache: 'no-store' });
+  if (!r.ok) return null;
+  return { pathname: b.pathname, url: b.url, data: await r.json() };
+}
+
+async function allPrivate() {
+  const blobs = [];
+  let cursor;
+  do {
+    const page = await list({ prefix: 'artists/private/', cursor, limit: 1000 });
+    blobs.push(...page.blobs);
+    cursor = page.hasMore ? page.cursor : undefined;
+  } while (cursor);
+  const rows = await Promise.all(
+    blobs.map(async (b) => {
+      try {
+        const r = await fetch(`${b.url}?v=${Date.parse(b.uploadedAt) || Date.now()}`, { cache: 'no-store' });
+        return r.ok ? await r.json() : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return rows.filter(Boolean);
 }
 
 async function readBody(req) {
@@ -131,9 +182,23 @@ async function readBody(req) {
   return raw ? JSON.parse(raw) : {};
 }
 
+async function triggerMail(email, kind) {
+  if (MAIL_HOOK.includes('__N8N_HOOK__')) return;
+  try {
+    await fetch(MAIL_HOOK, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, kind }),
+      signal: AbortSignal.timeout(4000),
+    });
+  } catch (e) {
+    console.error('mail hook failed', kind, e.message);
+  }
+}
+
 /* -------------------------------------------------------- validation */
 
-function validate(b) {
+function validate(b, { requireEmail = true } = {}) {
   const errors = {};
   const out = {};
 
@@ -148,12 +213,14 @@ function validate(b) {
   if (!out.lastName) errors.lastName = 'Last name is required.';
   out.stageName = str(b.stageName, 80);
 
-  out.email = str(b.email, 160).toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(out.email)) errors.email = 'Enter a valid email address.';
+  if (requireEmail) {
+    out.email = str(b.email, 160).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(out.email)) errors.email = 'Enter a valid email address.';
+  }
 
-  const phoneDigits = String(b.phone || '').replace(/[^\d+]/g, '');
-  const digits = phoneDigits.replace(/\D/g, '');
-  out.phone = phoneDigits.startsWith('+') ? `+${digits}` : digits.length === 10 ? `+91${digits}` : `+${digits}`;
+  const raw = String(b.phone || '').replace(/[^\d+]/g, '');
+  const digits = raw.replace(/\D/g, '');
+  out.phone = raw.startsWith('+') ? `+${digits}` : digits.length === 10 ? `+91${digits}` : `+${digits}`;
   if (digits.length < 10 || digits.length > 15) errors.phone = 'Enter a valid mobile number with country code.';
 
   out.city = str(b.city, 80);
@@ -162,8 +229,7 @@ function validate(b) {
   out.about = text(b.about, 1500);
   if (out.about.length < 50) errors.about = 'Write at least 50 characters about yourself.';
 
-  const photos = Array.isArray(b.photos) ? b.photos.filter((u) => ownMedia(u, 'photo')) : [];
-  out.photos = [...new Set(photos)].slice(0, 6);
+  out.photos = [...new Set((Array.isArray(b.photos) ? b.photos : []).filter(ownPhoto))].slice(0, 6);
   if (out.photos.length < 1) errors.photos = 'Upload at least one profile photo.';
 
   const links = (Array.isArray(b.workLinks) ? b.workLinks : []).map(httpUrl).filter((x) => x !== '');
@@ -171,63 +237,88 @@ function validate(b) {
   out.workLinks = [...new Set(links.filter(Boolean))].slice(0, 8);
   if (out.workLinks.length < 1 && !errors.workLinks) errors.workLinks = 'Add at least one link to your work.';
 
-  // Optional: intro video, as an upload or a link.
-  out.introVideo = ownMedia(b.introVideo, 'video') ? b.introVideo : '';
-  const vlink = httpUrl(b.introVideoLink);
-  if (vlink === null) errors.introVideoLink = 'The intro video link is not a valid web address.';
-  out.introVideoLink = vlink || '';
+  const v = videoUrl(b.introVideoLink);
+  if (v === null) errors.introVideoLink = 'Use a YouTube or Google Drive link.';
+  out.introVideoLink = v || '';
 
-  // Optional: social profiles.
   out.social = {};
   const social = b.social && typeof b.social === 'object' ? b.social : {};
   for (const k of SOCIAL_KEYS) {
-    const v = httpUrl(social[k]);
-    if (v === null) errors[`social.${k}`] = 'Not a valid web address.';
-    else if (v) out.social[k] = v;
+    const s = httpUrl(social[k]);
+    if (s === null) errors[`social.${k}`] = 'Not a valid web address.';
+    else if (s) out.social[k] = s;
   }
 
   out.languages = str(b.languages, 160);
   out.skills = str(b.skills, 300);
-
-  if (b.consent !== true) errors.consent = 'You need to give consent to create a profile.';
-
   return { data: out, errors };
 }
 
-/* ----------------------------------------------------------- actions */
+function publicProfile(slug, d, createdAt) {
+  return {
+    slug,
+    name: `${d.firstName} ${d.lastName}`,
+    firstName: d.firstName,
+    lastName: d.lastName,
+    stageName: d.stageName,
+    category: d.category === 'Other' ? d.categoryOther : d.category,
+    categoryGroup: d.category,
+    categoryOther: d.categoryOther,
+    city: d.city,
+    about: d.about,
+    photos: d.photos,
+    introVideoLink: d.introVideoLink,
+    workLinks: d.workLinks,
+    social: d.social,
+    languages: d.languages,
+    skills: d.skills,
+    createdAt,
+  };
+}
+
+function source(body) {
+  const utm = str(body.utmSource, 40).toLowerCase().replace(/[^a-z0-9._-]/g, '');
+  let ref = '';
+  try {
+    ref = new URL(String(body.referrer || '')).hostname.replace(/^www\./, '').slice(0, 60);
+  } catch {
+    /* none */
+  }
+  if (ref === 'instantproduction.in') ref = 'instantproduction.in (site)';
+  return utm ? `utm:${utm}` : ref ? `ref:${ref}` : 'direct';
+}
+
+/* ----------------------------------------------------------- uploads */
 
 async function uploadHandshake(req, res) {
   const body = await readBody(req);
   try {
-    const json = await handleUploadPresigned({
+    const out = await handleUploadPresigned({
       body,
       request: req,
-      getSignedToken: async (pathname, clientPayload) => {
-        const kind = clientPayload === 'video' ? 'video' : 'photo';
-        if (!pathname.startsWith(`artists/media/${kind}/`) || pathname.includes('..')) {
-          throw new Error('Invalid upload path');
-        }
-        const allowedContentTypes = kind === 'video' ? VIDEO_TYPES : IMAGE_TYPES;
-        const maximumSizeInBytes = kind === 'video' ? MAX_VIDEO : MAX_PHOTO;
+      getSignedToken: async (pathname) => {
+        if (!pathname.startsWith('artists/media/photo/') || pathname.includes('..')) throw new Error('Invalid upload path');
         const validUntil = Date.now() + 30 * 60 * 1000;
         const token = await issueSignedToken({
           pathname,
           operations: ['put'],
-          allowedContentTypes,
-          maximumSizeInBytes,
+          allowedContentTypes: IMAGE_TYPES,
+          maximumSizeInBytes: MAX_PHOTO,
           validUntil,
         });
         return {
           token,
-          urlOptions: { allowedContentTypes, maximumSizeInBytes, addRandomSuffix: true, validUntil },
+          urlOptions: { allowedContentTypes: IMAGE_TYPES, maximumSizeInBytes: MAX_PHOTO, addRandomSuffix: true, validUntil },
         };
       },
     });
-    return send(res, 200, json);
+    return send(res, 200, out);
   } catch (e) {
     return send(res, 400, { error: e.message || 'Upload could not start' });
   }
 }
+
+/* ----------------------------------------------------- sign-up / edit */
 
 async function signup(req, res) {
   let body;
@@ -236,17 +327,16 @@ async function signup(req, res) {
   } catch {
     return send(res, 400, { error: 'Bad request' });
   }
-
-  // Bots fill every field; people never see this one.
   if (body.website) return send(res, 200, { ok: true, slug: '', url: SITE });
 
   const { data, errors } = validate(body);
+  if (body.consent !== true) errors.consent = 'You need to give consent to create a profile.';
   if (Object.keys(errors).length) return send(res, 422, { error: 'Please fix the highlighted fields.', errors });
 
-  const ekey = `artists/emails/${emailKey(data.email)}.json`;
+  const ekey = emailKey(data.email);
   if (await exists(ekey)) {
     return send(res, 409, {
-      error: 'This email already has an artist profile. Contact us to update it.',
+      error: 'This email already has an artist profile. Use "Edit my profile" to get your edit link by email.',
       errors: { email: 'Already registered.' },
     });
   }
@@ -258,76 +348,158 @@ async function signup(req, res) {
     slug = `${base}-${crypto.randomBytes(2).toString('hex')}`;
   }
 
-  const profile = {
-    slug,
-    name: `${data.firstName} ${data.lastName}`,
-    firstName: data.firstName,
-    lastName: data.lastName,
-    stageName: data.stageName,
-    category: data.category === 'Other' ? data.categoryOther : data.category,
-    city: data.city,
-    about: data.about,
-    photos: data.photos,
-    introVideo: data.introVideo,
-    introVideoLink: data.introVideoLink,
-    workLinks: data.workLinks,
-    social: data.social,
-    languages: data.languages,
-    skills: data.skills,
-    createdAt: now,
-  };
-
-  const ua = str(req.headers['user-agent'], 200);
-  const ip = str(String(req.headers['x-forwarded-for'] || '').split(',')[0], 60);
+  const editToken = crypto.randomBytes(24).toString('hex');
+  const unsubToken = crypto.randomBytes(24).toString('hex');
   const privateRecord = {
     slug,
-    name: profile.name,
+    name: `${data.firstName} ${data.lastName}`,
     email: data.email,
     phone: data.phone,
-    category: profile.category,
+    category: data.category === 'Other' ? data.categoryOther : data.category,
+    categoryGroup: data.category,
     city: data.city,
+    source: source(body),
+    newsletter: true,
+    editToken,
+    unsubToken,
     consent: {
       given: true,
       at: now,
-      text: body.consentText ? text(body.consentText, 1200) : '',
-      ip,
-      userAgent: ua,
+      text: text(body.consentText, 1500),
+      ip: str(String(req.headers['x-forwarded-for'] || '').split(',')[0], 60),
+      userAgent: str(req.headers['user-agent'], 200),
     },
     createdAt: now,
+    updatedAt: now,
   };
 
-  const json = (o) => JSON.stringify(o, null, 2);
-  const opts = { access: 'public', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: false };
-
   try {
-    await put(`artists/profiles/${slug}.json`, json(profile), { ...opts, cacheControlMaxAge: 60 });
-    await put(`artists/private/${slug}-${crypto.randomBytes(16).toString('hex')}.json`, json(privateRecord), opts);
-    await put(ekey, json({ slug, at: now }), opts);
+    await put(`artists/profiles/${slug}.json`, json(publicProfile(slug, data, now)), { ...WRITE, allowOverwrite: false, cacheControlMaxAge: 60 });
+    await put(`artists/private/${slug}-${crypto.randomBytes(16).toString('hex')}.json`, json(privateRecord), { ...WRITE, allowOverwrite: false });
+    await put(ekey, json({ slug }), { ...WRITE, allowOverwrite: false });
+    await put(tokenKey(editToken), json({ slug, type: 'edit' }), { ...WRITE, allowOverwrite: false });
+    await put(tokenKey(unsubToken), json({ slug, type: 'unsubscribe' }), { ...WRITE, allowOverwrite: false });
   } catch (e) {
     console.error('artist signup failed', e);
     return send(res, 500, { error: 'We could not save your profile. Please try again in a minute.' });
   }
 
-  return send(res, 201, { ok: true, slug, url: `${SITE}/artists/${slug}` });
+  await triggerMail(data.email, 'welcome');
+  return send(res, 201, {
+    ok: true,
+    slug,
+    url: `${SITE}/artists/${slug}`,
+    editUrl: `${SITE}/artist-edit?t=${editToken}`,
+  });
+}
+
+async function slugForToken(token, type) {
+  if (!TOKEN_RE.test(String(token || ''))) return null;
+  const rec = await readJson(tokenKey(token));
+  return rec && rec.type === type && SLUG_RE.test(rec.slug) ? rec.slug : null;
+}
+
+async function getForEdit(req, res) {
+  const bad = () => send(res, 404, { error: 'This edit link is not valid. Ask for a new one below.' });
+  const slug = await slugForToken(req.query.edit, 'edit');
+  if (!slug) return bad();
+  const pub = await readJson(`artists/profiles/${slug}.json`);
+  const priv = await findPrivate(slug);
+  if (!pub || !priv || priv.data.editToken !== req.query.edit) return bad();
+  return send(res, 200, { ...pub, email: priv.data.email, phone: priv.data.phone, newsletter: priv.data.newsletter !== false });
+}
+
+async function update(req, res) {
+  let body;
+  try {
+    body = await readBody(req);
+  } catch {
+    return send(res, 400, { error: 'Bad request' });
+  }
+  const slug = await slugForToken(body.token, 'edit');
+  const priv = slug ? await findPrivate(slug) : null;
+  if (!priv || priv.data.editToken !== body.token) return send(res, 403, { error: 'This edit link is not valid. Ask for a new one.' });
+  const pub = await readJson(`artists/profiles/${slug}.json`);
+  if (!pub) return send(res, 404, { error: 'Profile not found.' });
+
+  const { data, errors } = validate(body, { requireEmail: false });
+  if (Object.keys(errors).length) return send(res, 422, { error: 'Please fix the highlighted fields.', errors });
+
+  const now = new Date().toISOString();
+  const next = { ...publicProfile(slug, data, pub.createdAt), updatedAt: now };
+  const nextPriv = {
+    ...priv.data,
+    name: next.name,
+    phone: data.phone,
+    category: next.category,
+    categoryGroup: data.category,
+    city: data.city,
+    newsletter: typeof body.newsletter === 'boolean' ? body.newsletter : priv.data.newsletter,
+    updatedAt: now,
+  };
+  try {
+    await put(`artists/profiles/${slug}.json`, json(next), { ...WRITE, allowOverwrite: true, cacheControlMaxAge: 60 });
+    await put(priv.pathname, json(nextPriv), { ...WRITE, allowOverwrite: true });
+  } catch (e) {
+    console.error('artist update failed', e);
+    return send(res, 500, { error: 'We could not save your changes. Please try again in a minute.' });
+  }
+  const gone = (pub.photos || []).filter((p) => !next.photos.includes(p));
+  if (gone.length) await del(gone).catch(() => {});
+  return send(res, 200, { ok: true, slug, url: `${SITE}/artists/${slug}` });
+}
+
+async function requestEditLink(req, res) {
+  let body;
+  try {
+    body = await readBody(req);
+  } catch {
+    return send(res, 400, { error: 'Bad request' });
+  }
+  const email = str(body.email, 160).toLowerCase();
+  if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email) && (await exists(emailKey(email)))) {
+    await triggerMail(email, 'edit-link');
+  }
+  return send(res, 200, { ok: true });
+}
+
+async function unsubscribe(req, res) {
+  const page = (title, msg) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title>
+<body style="margin:0;background:#050505;color:#f5f5f5;font:16px/1.6 Inter,system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px">
+<div style="max-width:440px;text-align:center"><h1 style="font-size:24px">${esc(title)}</h1><p style="color:#a1a1aa">${esc(msg)}</p>
+<a href="${SITE}" style="color:#f59e0b">instantproduction.in</a></div></body>`);
+  };
+  const slug = await slugForToken(req.query.unsubscribe, 'unsubscribe');
+  const priv = slug ? await findPrivate(slug) : null;
+  if (!priv || priv.data.unsubToken !== req.query.unsubscribe) return page('Link not valid', 'This unsubscribe link is not valid.');
+  if (priv.data.newsletter !== false) {
+    await put(priv.pathname, json({ ...priv.data, newsletter: false, unsubscribedAt: new Date().toISOString() }), { ...WRITE, allowOverwrite: true });
+  }
+  return page('You are unsubscribed', 'You will not get the weekly Instant Production email any more. Your artist profile stays live, and you can turn the email back on from your edit page.');
 }
 
 async function getProfile(req, res) {
   const slug = String(req.query.slug || '').toLowerCase();
-  if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) return send(res, 404, { error: 'Not found' });
+  if (!SLUG_RE.test(slug)) return send(res, 404, { error: 'Not found' });
   const p = await readJson(`artists/profiles/${slug}.json`);
   if (!p || p.hidden) return send(res, 404, { error: 'Not found' });
-  res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+  res.setHeader('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   return res.status(200).json(p);
 }
 
+/* -------------------------------------------------------------- admin */
+
 async function canAdmin(req) {
-  const auth = String(req.headers.authorization || '');
-  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-  if (!token) return false;
+  const auth = String(req.headers.authorization || '').trim();
+  const m = auth.match(/^(Bearer|token)\s+(\S+)$/i);
+  if (!m) return false;
   try {
     const r = await fetch(`https://api.github.com/repos/${REPO}`, {
-      headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'instant-production-admin', Accept: 'application/vnd.github+json' },
+      headers: { Authorization: `Bearer ${m[2]}`, 'User-Agent': 'instant-production-admin', Accept: 'application/vnd.github+json' },
     });
     if (!r.ok) return false;
     const j = await r.json();
@@ -338,65 +510,248 @@ async function canAdmin(req) {
 }
 
 async function adminList(req, res) {
-  if (!(await canAdmin(req))) return send(res, 401, { error: 'Sign in to /admin first.' });
-  const blobs = [];
-  let cursor;
-  do {
-    const page = await list({ prefix: 'artists/private/', cursor, limit: 1000 });
-    blobs.push(...page.blobs);
-    cursor = page.hasMore ? page.cursor : undefined;
-  } while (cursor);
-
+  const privs = await allPrivate();
   const rows = await Promise.all(
-    blobs.map(async (b) => {
-      try {
-        const r = await fetch(b.url, { cache: 'no-store' });
-        const priv = await r.json();
-        const pub = (await readJson(`artists/profiles/${priv.slug}.json`)) || {};
-        return { ...pub, ...priv, profileUrl: `${SITE}/artists/${priv.slug}` };
-      } catch {
-        return null;
-      }
+    privs.map(async (priv) => {
+      const pub = (await readJson(`artists/profiles/${priv.slug}.json`)) || {};
+      const { editToken, unsubToken, ...safe } = priv;
+      return {
+        ...pub,
+        ...safe,
+        profileUrl: `${SITE}/artists/${priv.slug}`,
+        editUrl: editToken ? `${SITE}/artist-edit?t=${editToken}` : '',
+      };
     }),
   );
-  const artists = rows.filter(Boolean).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  return send(res, 200, { count: artists.length, artists });
+  rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  return send(res, 200, { count: rows.length, artists: rows });
+}
+
+async function stats(req, res) {
+  const privs = await allPrivate();
+  const now = Date.now();
+  const day = 864e5;
+  const byCategory = Object.fromEntries(CATEGORIES.map((c) => [c, 0]));
+  const otherTypes = {};
+  const bySource = {};
+  const byCity = {};
+  const byDay = {};
+  for (let i = 29; i >= 0; i--) byDay[new Date(now - i * day).toISOString().slice(0, 10)] = 0;
+  let last7 = 0;
+  let last30 = 0;
+  let subscribed = 0;
+  for (const p of privs) {
+    const group = CATEGORIES.includes(p.categoryGroup) ? p.categoryGroup : CATEGORIES.includes(p.category) ? p.category : 'Other';
+    byCategory[group] += 1;
+    if (group === 'Other') otherTypes[p.category || 'Other'] = (otherTypes[p.category || 'Other'] || 0) + 1;
+    bySource[p.source || 'direct'] = (bySource[p.source || 'direct'] || 0) + 1;
+    const city = (p.city || 'Unknown').trim();
+    byCity[city] = (byCity[city] || 0) + 1;
+    const t = Date.parse(p.createdAt);
+    if (now - t <= 7 * day) last7 += 1;
+    if (now - t <= 30 * day) last30 += 1;
+    const d = String(p.createdAt).slice(0, 10);
+    if (d in byDay) byDay[d] += 1;
+    if (p.newsletter !== false) subscribed += 1;
+  }
+  const sorted = (o) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]));
+  return send(res, 200, {
+    generatedAt: new Date().toISOString(),
+    total: privs.length,
+    last7,
+    last30,
+    newsletterSubscribed: subscribed,
+    byCategory,
+    otherTypes: sorted(otherTypes),
+    bySource: sorted(bySource),
+    topCities: Object.fromEntries(Object.entries(sorted(byCity)).slice(0, 10)),
+    byDay,
+  });
 }
 
 async function adminDelete(req, res) {
-  if (!(await canAdmin(req))) return send(res, 401, { error: 'Sign in to /admin first.' });
   const slug = String(req.query.slug || '').toLowerCase();
-  if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) return send(res, 400, { error: 'Bad slug' });
+  if (!SLUG_RE.test(slug)) return send(res, 400, { error: 'Bad slug' });
   const doomed = [];
   const pub = await readJson(`artists/profiles/${slug}.json`);
-  if (pub) {
-    doomed.push(`artists/profiles/${slug}.json`, ...(pub.photos || []));
-    if (pub.introVideo) doomed.push(pub.introVideo);
-  }
-  const page = await list({ prefix: `artists/private/${slug}-` });
-  for (const b of page.blobs) {
-    if (!/^artists\/private\/[a-z0-9-]+-[0-9a-f]{32}\.json$/.test(b.pathname)) continue;
-    if (b.pathname.slice(`artists/private/${slug}-`.length).includes('-')) continue; // a longer slug
-    try {
-      const priv = await (await fetch(b.url, { cache: 'no-store' })).json();
-      if (priv.email) doomed.push(`artists/emails/${emailKey(priv.email)}.json`);
-    } catch { /* still delete the record */ }
-    doomed.push(b.url);
+  if (pub) doomed.push(`artists/profiles/${slug}.json`, ...(pub.photos || []));
+  const priv = await findPrivate(slug);
+  if (priv) {
+    doomed.push(priv.url, emailKey(priv.data.email));
+    if (priv.data.editToken) doomed.push(tokenKey(priv.data.editToken));
+    if (priv.data.unsubToken) doomed.push(tokenKey(priv.data.unsubToken));
+    if (await exists(`artists/mailstate/${slug}.json`)) doomed.push(`artists/mailstate/${slug}.json`);
   }
   if (!doomed.length) return send(res, 404, { error: 'Not found' });
   await del(doomed);
   return send(res, 200, { ok: true, deleted: doomed.length });
 }
 
+/* ------------------------------------------------------------- emails */
+
+function shell({ preheader, body, unsubUrl }) {
+  return `<!doctype html><html><body style="margin:0;padding:0;background:#f4f4f5">
+<span style="display:none;max-height:0;overflow:hidden">${esc(preheader)}</span>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f4f5;padding:24px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden;font-family:Inter,Segoe UI,Arial,sans-serif;color:#18181b">
+<tr><td style="background:#050505;padding:20px 28px"><a href="${SITE}" style="color:#f59e0b;font-weight:700;letter-spacing:.2em;font-size:13px;text-decoration:none">INSTANT PRODUCTION</a></td></tr>
+<tr><td style="padding:28px">${body}</td></tr>
+<tr><td style="padding:18px 28px 26px;border-top:1px solid #e4e4e7;font-size:12px;line-height:1.6;color:#71717a">
+Instant Production · Sector-69, Noida · <a href="${SITE}" style="color:#71717a">instantproduction.in</a><br>
+You are getting this because you created an artist profile on instantproduction.in.${unsubUrl ? ` <a href="${unsubUrl}" style="color:#71717a">Unsubscribe from the weekly email</a>.` : ''}<br>
+To delete your profile, email <a href="mailto:${CONTACT_EMAIL}?subject=Delete%20my%20artist%20profile" style="color:#71717a">${CONTACT_EMAIL}</a> and tell us why.
+</td></tr></table></td></tr></table></body></html>`;
+}
+
+const button = (href, label) =>
+  `<a href="${href}" style="display:inline-block;background:#f59e0b;color:#000;font-weight:600;text-decoration:none;padding:12px 22px;border-radius:999px">${esc(label)}</a>`;
+
+function welcomeEmail(p) {
+  const first = esc(p.name.split(' ')[0]);
+  const edit = `${SITE}/artist-edit?t=${p.editToken}`;
+  return {
+    subject: 'Your Instant Production artist profile is live',
+    html: shell({
+      preheader: 'Your profile link, and your private link to edit it.',
+      unsubUrl: `${SITE}/api/artists?unsubscribe=${p.unsubToken}`,
+      body: `<h1 style="font-size:22px;margin:0 0 12px">Welcome, ${first}.</h1>
+<p style="line-height:1.7;margin:0 0 16px">Your artist profile is live. Share it with brands, casting teams and your audience:</p>
+<p style="margin:0 0 20px">${button(`${SITE}/artists/${p.slug}`, 'View my profile')}</p>
+<p style="line-height:1.7;margin:0 0 8px"><strong>Your private edit link.</strong> Keep this email: anyone with this link can change your profile.</p>
+<p style="margin:0 0 20px;word-break:break-all"><a href="${edit}" style="color:#b45309">${edit}</a></p>
+<p style="line-height:1.7;margin:0">Every week we will email you new articles from our blog that matter for your work. When a project fits you, our team will call or WhatsApp you on ${esc(p.phone)}.</p>`,
+    }),
+  };
+}
+
+function editLinkEmail(p) {
+  const edit = `${SITE}/artist-edit?t=${p.editToken}`;
+  return {
+    subject: 'Your link to edit your Instant Production profile',
+    html: shell({
+      preheader: 'Use this link to update your artist profile.',
+      unsubUrl: `${SITE}/api/artists?unsubscribe=${p.unsubToken}`,
+      body: `<h1 style="font-size:22px;margin:0 0 12px">Edit your artist profile</h1>
+<p style="line-height:1.7;margin:0 0 18px">Someone, hopefully you, asked for the link to edit the Instant Production artist profile for this email address.</p>
+<p style="margin:0 0 18px">${button(edit, 'Edit my profile')}</p>
+<p style="line-height:1.7;margin:0;color:#52525b;font-size:14px">Did not ask for this? Ignore this email. Nothing changes unless the link is used.</p>`,
+    }),
+  };
+}
+
+/* Words that mark a post as useful for each kind of artist, matched against
+   the post's category, tags, keywords and title. "Other" gets every post. */
+const FIELD_WORDS = {
+  'Content Creator': ['instagram', 'youtube', 'reel', 'shorts', 'creator', 'influencer', 'social', 'content', 'ugc', 'linkedin', 'organic', 'reach', 'hook', 'algorithm', 'audience', 'collab'],
+  Actor: ['video', 'film', 'shoot', 'production', 'casting', 'talent', 'storytelling', 'script', 'commercial', 'performance'],
+  Model: ['shoot', 'photo', 'product', 'beauty', 'fashion', 'campaign', 'catalog', 'd2c', 'visual', 'model'],
+  'Anchor / Host': ['anchor', 'host', 'presenter', 'fintech', 'finance', 'explainer', 'video', 'webinar', 'live', 'talking head'],
+  'Voice-over Artist': ['voice', 'audio', 'podcast', 'dubbing', 'narration', 'explainer', 'sound', 'ai video'],
+};
+
+function postsFor(group, posts) {
+  const words = FIELD_WORDS[group];
+  if (!words) return posts;
+  return posts.filter((p) => {
+    const hay = [p.category, p.title, ...(p.tags || []), ...(p.keywords || [])].join(' ').toLowerCase();
+    return words.some((w) => hay.includes(w));
+  });
+}
+
+function newsletterEmail(p, picked, extra) {
+  const card = (post) => `<tr><td style="padding:0 0 22px">
+<a href="${SITE}/blog/${post.slug}?utm_source=artist-newsletter&amp;utm_medium=email" style="text-decoration:none;color:#18181b">
+${post.cover ? `<img src="${SITE}${post.cover}" alt="" width="544" style="width:100%;max-width:544px;border-radius:12px;display:block;margin:0 0 10px">` : ''}
+<span style="font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:#b45309">${esc(post.category)}</span><br>
+<strong style="font-size:18px;line-height:1.4">${esc(post.title)}</strong></a>
+<p style="margin:6px 0 0;line-height:1.6;color:#52525b;font-size:14px">${esc(post.excerpt)}</p></td></tr>`;
+  const first = esc(p.name.split(' ')[0]);
+  const lead = picked.length ? picked : extra;
+  const who = p.categoryGroup === 'Other' ? 'artists' : `${p.category}s`;
+  return {
+    subject: lead.length === 1 ? `This week for ${who}: ${lead[0].title}` : `This week for ${who}: ${lead.length} new reads from Instant Production`,
+    html: shell({
+      preheader: lead[0].title,
+      unsubUrl: `${SITE}/api/artists?unsubscribe=${p.unsubToken}`,
+      body: `<p style="line-height:1.7;margin:0 0 20px">Hi ${first}, here is what we published this week${picked.length ? ` that matters for ${esc(who)}` : ''}.</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${lead.map(card).join('')}</table>
+${picked.length && extra.length ? `<p style="font-size:13px;color:#71717a;margin:4px 0 12px">Also new on the blog</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0">${extra.map(card).join('')}</table>` : ''}
+<p style="line-height:1.7;margin:12px 0 0;font-size:14px;color:#52525b">Keep your profile fresh so we can put you forward for the right projects: <a href="${SITE}/artist-edit?t=${p.editToken}" style="color:#b45309">update my profile</a> · <a href="${SITE}/artists/${p.slug}" style="color:#b45309">view my profile</a>.</p>`,
+    }),
+  };
+}
+
+async function mailOne(req, res) {
+  const kind = String(req.query.mail);
+  const email = str(req.query.email, 160).toLowerCase();
+  const idx = email ? await readJson(emailKey(email)) : null;
+  const priv = idx && SLUG_RE.test(idx.slug) ? await findPrivate(idx.slug) : null;
+  if (!priv) return send(res, 200, { send: false, reason: 'no profile for this email' });
+  const p = priv.data;
+
+  if (kind === 'edit-link') {
+    const state = (await readJson(`artists/mailstate/${p.slug}.json`)) || {};
+    if (state.editLinkAt && Date.now() - Date.parse(state.editLinkAt) < 10 * 60 * 1000) {
+      return send(res, 200, { send: false, reason: 'edit link sent in the last 10 minutes' });
+    }
+    await put(`artists/mailstate/${p.slug}.json`, json({ ...state, editLinkAt: new Date().toISOString() }), { ...WRITE, allowOverwrite: true });
+    return send(res, 200, { send: true, to: p.email, ...editLinkEmail(p) });
+  }
+  if (kind === 'welcome') {
+    if (Date.now() - Date.parse(p.createdAt) > 24 * 3600 * 1000) return send(res, 200, { send: false, reason: 'not a new sign-up' });
+    return send(res, 200, { send: true, to: p.email, ...welcomeEmail(p) });
+  }
+  return send(res, 400, { error: 'Unknown mail kind' });
+}
+
+async function newsletter(req, res) {
+  const days = Math.min(Math.max(parseInt(req.query.days || '7', 10) || 7, 1), 31);
+  const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  let feed = [];
+  try {
+    const r = await fetch(`${SITE}/blog-feed.json`, { cache: 'no-store' });
+    feed = r.ok ? await r.json() : [];
+  } catch {
+    feed = [];
+  }
+  const fresh = feed.filter((p) => p.publishAt >= since).sort((a, b) => (a.publishAt < b.publishAt ? 1 : -1));
+  if (!fresh.length) return send(res, 200, { posts: 0, count: 0, emails: [], note: `No posts published since ${since}.` });
+
+  const privs = (await allPrivate()).filter((p) => p.newsletter !== false && p.email && p.unsubToken);
+  const only = str(req.query.to, 160).toLowerCase();
+  const emails = privs
+    .filter((p) => !only || p.email === only)
+    .map((p) => {
+      const group = CATEGORIES.includes(p.categoryGroup) ? p.categoryGroup : 'Other';
+      const picked = postsFor(group, fresh).slice(0, 5);
+      const extra = fresh.filter((x) => !picked.includes(x)).slice(0, picked.length ? 2 : 3);
+      return { to: p.email, category: group, matched: picked.length, ...newsletterEmail(p, picked, extra) };
+    });
+  return send(res, 200, { posts: fresh.length, since, count: emails.length, emails });
+}
+
 /* ----------------------------------------------------------- handler */
 
 export default async function handler(req, res) {
   try {
-    if (req.method === 'POST' && req.query.action === 'upload') return await uploadHandshake(req, res);
-    if (req.method === 'POST' && req.query.action === 'signup') return await signup(req, res);
-    if (req.method === 'GET' && req.query.admin) return await adminList(req, res);
-    if (req.method === 'DELETE' && req.query.admin) return await adminDelete(req, res);
-    if (req.method === 'GET' && req.query.slug) return await getProfile(req, res);
+    const q = req.query;
+    if (req.method === 'POST' && q.action === 'upload') return await uploadHandshake(req, res);
+    if (req.method === 'POST' && q.action === 'signup') return await signup(req, res);
+    if (req.method === 'POST' && q.action === 'update') return await update(req, res);
+    if (req.method === 'POST' && q.action === 'edit-link') return await requestEditLink(req, res);
+    if (req.method === 'GET' && q.unsubscribe) return await unsubscribe(req, res);
+    if (req.method === 'GET' && q.edit) return await getForEdit(req, res);
+
+    if (q.admin || q.stats || q.mail || q.newsletter) {
+      if (!(await canAdmin(req))) return send(res, 401, { error: 'Sign in to /admin first.' });
+      if (req.method === 'GET' && q.stats) return await stats(req, res);
+      if (req.method === 'GET' && q.mail) return await mailOne(req, res);
+      if (req.method === 'GET' && q.newsletter) return await newsletter(req, res);
+      if (req.method === 'GET' && q.admin) return await adminList(req, res);
+      if (req.method === 'DELETE' && q.admin) return await adminDelete(req, res);
+    }
+
+    if (req.method === 'GET' && q.slug) return await getProfile(req, res);
     return send(res, 405, { error: 'Method not allowed' });
   } catch (e) {
     console.error('artists api error', e);

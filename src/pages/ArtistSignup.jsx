@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { FiCheckCircle, FiImage, FiLink, FiPlus, FiUploadCloud, FiVideo, FiX } from 'react-icons/fi';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { FiCheckCircle, FiImage, FiLink, FiPlus, FiX } from 'react-icons/fi';
+import { FaYoutube, FaGoogleDrive } from 'react-icons/fa6';
 import PageHero from '../components/PageHero';
 import ShareProfile from '../components/ShareProfile';
 import { useSeo } from '../lib/seo';
@@ -16,13 +17,25 @@ const SOCIALS = [
 ];
 const MAX_PHOTOS = 6;
 const MAX_PHOTO_MB = 10;
-const MAX_VIDEO_MB = 50;
+const CONTACT_EMAIL = 'instantproduction.in@gmail.com';
 
 const CONSENT_TEXT =
   'I confirm the details, photos and videos I have submitted are mine and accurate, and that I am 18 or older (or the parent/guardian of the artist). ' +
   'I give Instant Production consent to store and use them to publish my artist profile on instantproduction.in, to share my profile with brands, ' +
-  'clients and production partners to get me work, and to contact me by phone call, WhatsApp, SMS or email about work opportunities. ' +
-  'I can ask for my profile to be removed at any time by writing to Instant Production.';
+  'clients and production partners to get me work, and to contact me by phone call, WhatsApp, SMS or email about work opportunities, ' +
+  'including a weekly email with new Instant Production articles relevant to my field (I can unsubscribe from that email at any time). ' +
+  'I can edit my profile at any time, and can ask for it to be deleted by emailing Instant Production with my reason.';
+
+function videoHost(link) {
+  try {
+    const h = new URL(/^https?:\/\//i.test(link) ? link : `https://${link}`).hostname.replace(/^(www|m)\./, '');
+    if (h === 'youtube.com' || h === 'youtu.be') return 'youtube';
+    if (h === 'drive.google.com') return 'drive';
+  } catch {
+    /* not a URL */
+  }
+  return null;
+}
 
 const input =
   'w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-[15px] text-white placeholder:text-zinc-600 outline-none transition focus:border-brand/70 focus:bg-white/[0.06]';
@@ -57,18 +70,86 @@ async function shrinkPhoto(file) {
   }
 }
 
-async function uploadFile(file, kind, onProgress) {
-  if (kind === 'photo') file = await shrinkPhoto(file);
+async function uploadPhoto(file, onProgress) {
+  file = await shrinkPhoto(file);
   const { uploadPresigned } = await import('@vercel/blob/client');
-  const ext = (file.name.split('.').pop() || (kind === 'video' ? 'mp4' : 'jpg')).toLowerCase().replace(/[^a-z0-9]/g, '');
-  const res = await uploadPresigned(`artists/media/${kind}/${kind}.${ext}`, file, {
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const res = await uploadPresigned(`artists/media/photo/photo.${ext}`, file, {
     access: 'public',
     handleUploadUrl: '/api/artists?action=upload',
-    clientPayload: kind,
+    clientPayload: 'photo',
     contentType: file.type,
     onUploadProgress: ({ percentage }) => onProgress && onProgress(percentage),
   });
   return res.url;
+}
+
+/* Asks for the edit link by email when the artist has no (valid) link. */
+function EditLinkRequest({ message }) {
+  const [email, setEmail] = useState('');
+  const [state, setState] = useState('idle');
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email.trim())) return;
+    setState('sending');
+    await fetch('/api/artists?action=edit-link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim() }),
+    }).catch(() => {});
+    setState('sent');
+  };
+  return (
+    <section className="px-4 pb-24 pt-32 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-xl rounded-panel border border-white/10 bg-white/[0.04] p-8 sm:p-10">
+        <h1 className="text-2xl font-semibold text-white">Edit your artist profile</h1>
+        <p className="mt-3 text-zinc-400">
+          {message || 'Enter the email you signed up with and we will email you a private link to edit your profile.'}
+        </p>
+        {state === 'sent' ? (
+          <p className="mt-6 rounded-xl bg-brand/10 p-4 text-sm text-brand-300">
+            If that email has an artist profile, the edit link is on its way. Check your inbox and spam folder in a few minutes.
+          </p>
+        ) : (
+          <form onSubmit={submit} className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={input}
+              placeholder="you@example.com" aria-label="Email address" autoComplete="email" />
+            <button type="submit" disabled={state === 'sending'}
+              className="min-h-[48px] shrink-0 rounded-full bg-brand px-6 font-semibold text-black disabled:opacity-60">
+              {state === 'sending' ? 'Sending…' : 'Email me the link'}
+            </button>
+          </form>
+        )}
+        <p className="mt-6 text-sm text-zinc-500">
+          Want your profile deleted? Email <a className="text-brand" href={`mailto:${CONTACT_EMAIL}?subject=Delete%20my%20artist%20profile`}>{CONTACT_EMAIL}</a> from
+          the address you signed up with and tell us why.
+        </p>
+        <p className="mt-3 text-sm text-zinc-500">No profile yet? <Link to="/artist-signup" className="text-brand">Create one</Link>.</p>
+      </div>
+    </section>
+  );
+}
+
+export function ArtistEdit() {
+  const [params] = useSearchParams();
+  const token = params.get('t') || '';
+  const [state, setState] = useState(token ? 'loading' : 'nolink');
+  const [profile, setProfile] = useState(null);
+
+  useSeo({ title: 'Edit your artist profile', path: '/artist-edit' });
+
+  useEffect(() => {
+    if (!token) return;
+    fetch(`/api/artists?edit=${encodeURIComponent(token)}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((j) => { setProfile(j); setState('ok'); })
+      .catch(() => setState('bad'));
+  }, [token]);
+
+  if (state === 'nolink') return <EditLinkRequest />;
+  if (state === 'bad') return <EditLinkRequest message="This edit link is not valid any more. Enter your email and we will send you a new one." />;
+  if (state === 'loading') return <div className="flex min-h-[70vh] items-center justify-center pt-24 text-zinc-500">Loading your profile…</div>;
+  return <ArtistForm mode="edit" token={token} initial={profile} />;
 }
 
 export default function ArtistSignup() {
@@ -78,16 +159,24 @@ export default function ArtistSignup() {
       'Content creators, actors, models, anchors and voice artists: create your free artist profile with Instant Production and get considered for brand campaigns, shoots and AI video work.',
     path: '/artist-signup',
   });
+  return <ArtistForm mode="signup" />;
+}
 
-  const [f, setF] = useState({
-    category: '', categoryOther: '', firstName: '', lastName: '', stageName: '', email: '', phone: '',
-    city: '', about: '', languages: '', skills: '', introVideoLink: '', website: '',
-  });
-  const [workLinks, setWorkLinks] = useState(['']);
-  const [social, setSocial] = useState({});
-  const [photos, setPhotos] = useState([]); // {id, preview, url, progress, error}
-  const [video, setVideo] = useState(null); // {name, url, progress, error}
+function ArtistForm({ mode, token, initial }) {
+  const editing = mode === 'edit';
+  const [f, setF] = useState(() => ({
+    category: initial?.categoryGroup || initial?.category || '',
+    categoryOther: initial?.categoryOther || '',
+    firstName: initial?.firstName || '', lastName: initial?.lastName || '', stageName: initial?.stageName || '',
+    email: initial?.email || '', phone: initial?.phone || '', city: initial?.city || '', about: initial?.about || '',
+    languages: initial?.languages || '', skills: initial?.skills || '', introVideoLink: initial?.introVideoLink || '', website: '',
+  }));
+  const [videoSource, setVideoSource] = useState(() => videoHost(initial?.introVideoLink || '') || 'youtube');
+  const [workLinks, setWorkLinks] = useState(initial?.workLinks?.length ? initial.workLinks : ['']);
+  const [social, setSocial] = useState(initial?.social || {});
+  const [photos, setPhotos] = useState(() => (initial?.photos || []).map((url, i) => ({ id: `p${i}`, preview: url, url }))); // {id, preview, url, progress, error}
   const [consent, setConsent] = useState(false);
+  const [newsletter, setNewsletter] = useState(initial ? initial.newsletter !== false : true);
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState({ state: 'idle' });
   const formRef = useRef(null);
@@ -108,29 +197,14 @@ export default function ArtistSignup() {
         return;
       }
       setPhotos((p) => [...p, { id, preview, progress: 0 }]);
-      uploadFile(file, 'photo', (pc) => setPhotos((p) => p.map((x) => (x.id === id ? { ...x, progress: pc } : x))))
+      uploadPhoto(file, (pc) => setPhotos((p) => p.map((x) => (x.id === id ? { ...x, progress: pc } : x))))
         .then((url) => setPhotos((p) => p.map((x) => (x.id === id ? { ...x, url, progress: 100 } : x))))
         .catch(() => setPhotos((p) => p.map((x) => (x.id === id ? { ...x, error: 'Upload failed. Remove and try again.' } : x))));
     });
   };
 
-  const addVideo = (file) => {
-    if (!file) return;
-    if (!/^video\/(mp4|quicktime|webm)$/.test(file.type)) {
-      setVideo({ name: file.name, error: 'Use an MP4, MOV or WebM video.' });
-      return;
-    }
-    if (file.size > MAX_VIDEO_MB * 1024 * 1024) {
-      setVideo({ name: file.name, error: `Video is over ${MAX_VIDEO_MB} MB. Paste a YouTube or Drive link instead.` });
-      return;
-    }
-    setVideo({ name: file.name, progress: 0 });
-    uploadFile(file, 'video', (pc) => setVideo((v) => v && { ...v, progress: pc }))
-      .then((url) => setVideo((v) => v && { ...v, url, progress: 100 }))
-      .catch(() => setVideo((v) => v && { ...v, error: 'Upload failed. Try again or paste a link instead.' }));
-  };
-
-  const uploading = photos.some((p) => !p.url && !p.error) || (video && !video.url && !video.error);
+  const makeMain = (id) => setPhotos((ps) => [...ps.filter((x) => x.id === id), ...ps.filter((x) => x.id !== id)]);
+  const uploading = photos.some((p) => !p.url && !p.error);
 
   const clientCheck = () => {
     const e = {};
@@ -138,53 +212,56 @@ export default function ArtistSignup() {
     if (f.category === 'Other' && !f.categoryOther.trim()) e.categoryOther = 'Tell us what you do.';
     if (!f.firstName.trim()) e.firstName = 'First name is required.';
     if (!f.lastName.trim()) e.lastName = 'Last name is required.';
-    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(f.email.trim())) e.email = 'Enter a valid email address.';
+    if (!editing && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(f.email.trim())) e.email = 'Enter a valid email address.';
     const d = f.phone.replace(/\D/g, '');
     if (d.length < 10 || d.length > 15) e.phone = 'Enter a valid mobile number with country code.';
     if (!f.city.trim()) e.city = 'City is required.';
     if (f.about.trim().length < 50) e.about = 'Write at least 50 characters about yourself.';
     if (!photos.some((p) => p.url)) e.photos = 'Upload at least one profile photo.';
     if (!workLinks.some((l) => l.trim())) e.workLinks = 'Add at least one link to your work.';
-    if (!consent) e.consent = 'You need to give consent to create a profile.';
+    if (f.introVideoLink.trim() && !videoHost(f.introVideoLink.trim())) e.introVideoLink = 'Use a YouTube or Google Drive link.';
+    if (!editing && !consent) e.consent = 'You need to give consent to create a profile.';
     return e;
   };
 
   const submit = async (ev) => {
     ev.preventDefault();
     if (uploading) {
-      setStatus({ state: 'error', message: 'Wait for your uploads to finish.' });
+      setStatus({ state: 'error', message: 'Wait for your photos to finish uploading.' });
       return;
     }
     const e = clientCheck();
     setErrors(e);
     if (Object.keys(e).length) {
       setStatus({ state: 'error', message: 'Please fill in the highlighted fields.' });
-      const first = formRef.current?.querySelector('[data-err="true"]');
-      first?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      formRef.current?.querySelector('[data-err="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     setStatus({ state: 'sending' });
+    const payload = {
+      ...f,
+      workLinks,
+      social,
+      photos: photos.filter((p) => p.url).map((p) => p.url),
+    };
+    let url = '/api/artists?action=signup';
+    if (editing) {
+      url = '/api/artists?action=update';
+      Object.assign(payload, { token, newsletter });
+    } else {
+      let utm = '';
+      try { utm = new URLSearchParams(window.location.search).get('utm_source') || sessionStorage.getItem('ip_utm') || ''; } catch { /* ignore */ }
+      Object.assign(payload, { consent, consentText: CONSENT_TEXT, utmSource: utm, referrer: document.referrer });
+    }
     try {
-      const r = await fetch('/api/artists?action=signup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...f,
-          workLinks,
-          social,
-          photos: photos.filter((p) => p.url).map((p) => p.url),
-          introVideo: video?.url || '',
-          consent,
-          consentText: CONSENT_TEXT,
-        }),
-      });
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) {
         setErrors(j.errors || {});
         setStatus({ state: 'error', message: j.error || 'Something went wrong. Please try again.' });
         return;
       }
-      setStatus({ state: 'done', slug: j.slug, url: j.url });
+      setStatus({ state: 'done', slug: j.slug, url: j.url, editUrl: j.editUrl });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
       setStatus({ state: 'error', message: 'Network problem. Check your connection and try again.' });
@@ -197,22 +274,29 @@ export default function ArtistSignup() {
       <section className="px-4 pb-24 pt-32 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-2xl rounded-panel border border-white/10 bg-white/[0.04] p-8 text-center sm:p-12">
           <FiCheckCircle className="mx-auto text-5xl text-brand" aria-hidden="true" />
-          <h1 className="mt-5 text-3xl font-semibold text-white">Your artist profile is live</h1>
+          <h1 className="mt-5 text-3xl font-semibold text-white">{editing ? 'Your changes are saved' : 'Your artist profile is live'}</h1>
           <p className="mx-auto mt-3 max-w-md text-zinc-400">
-            Thanks, {f.firstName}. Our team will be in touch on {f.phone} or {f.email} when a project fits you.
-            Share your profile so brands can find you.
+            {editing
+              ? 'Your public profile shows the new details within a minute.'
+              : `Thanks, ${f.firstName}. Our team will be in touch on ${f.phone} or ${f.email} when a project fits you. Share your profile so brands can find you.`}
           </p>
           {status.slug && (
             <>
               <div className="mt-8 flex justify-center">
-                <ShareProfile url={status.url} title={`${name} on Instant Production`}
-                  text={`Check out my artist profile on Instant Production`} />
+                <ShareProfile url={status.url} title={`${name} on Instant Production`} text="Check out my artist profile on Instant Production" />
               </div>
               <Link to={`/artists/${status.slug}`}
                 className="mt-6 inline-flex min-h-[44px] items-center rounded-full border border-brand/60 px-6 text-sm font-semibold text-brand transition hover:bg-brand hover:text-black">
                 View my profile
               </Link>
             </>
+          )}
+          {status.editUrl && (
+            <div className="mt-8 rounded-xl border border-white/10 bg-black/30 p-4 text-left">
+              <p className="text-sm font-medium text-white">Your private edit link</p>
+              <p className="mt-1 text-xs text-zinc-400">Bookmark it. We have also emailed it to you. Anyone with this link can change your profile.</p>
+              <a href={status.editUrl} className="mt-2 block break-all text-sm text-brand">{status.editUrl}</a>
+            </div>
           )}
         </div>
       </section>
@@ -223,23 +307,30 @@ export default function ArtistSignup() {
 
   return (
     <>
-      <PageHero
-        eyebrow="For artists"
-        title="Create your artist profile."
-        intro="Content creators, actors, models, anchors and voice artists: join the Instant Production network. We match artists to brand films, AI video campaigns, shoots and creator programmes for clients across fintech, healthcare, beauty and D2C."
-        crumbs={[{ label: 'Join as an Artist' }]}
-      />
+      {editing ? (
+        <PageHero eyebrow="For artists" title="Edit your artist profile."
+          intro="Update your photos, links and details. Changes show on your public profile within a minute."
+          crumbs={[{ label: 'Edit artist profile' }]} />
+      ) : (
+        <PageHero
+          eyebrow="For artists"
+          title="Create your artist profile."
+          intro="Content creators, actors, models, anchors and voice artists: join the Instant Production network. We match artists to brand films, AI video campaigns, shoots and creator programmes for clients across fintech, healthcare, beauty and D2C."
+          crumbs={[{ label: 'Join as an Artist' }]}
+        />
+      )}
 
       <section className="px-4 pb-24 sm:px-6 lg:px-8">
         <form ref={formRef} onSubmit={submit} noValidate
           className="mx-auto max-w-3xl space-y-10 rounded-panel border border-white/10 bg-white/[0.03] p-5 sm:p-10">
-          <p className="text-sm text-zinc-400">Fields marked <span className="text-brand">*</span> are required.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-zinc-400">
+            <p>Fields marked <span className="text-brand">*</span> are required.</p>
+            {!editing && <Link to="/artist-edit" className="text-brand hover:text-brand-300">Already signed up? Edit my profile</Link>}
+          </div>
 
-          {/* honeypot */}
           <input type="text" name="website" value={f.website} onChange={set('website')} tabIndex={-1}
             autoComplete="off" aria-hidden="true" className="hidden" />
 
-          {/* 1. Who you are */}
           <fieldset className="space-y-5">
             <legend className="mb-4 text-xs font-semibold uppercase tracking-[0.28em] text-brand">1 · About you</legend>
 
@@ -288,7 +379,9 @@ export default function ArtistSignup() {
             <div className="grid gap-5 sm:grid-cols-2">
               <div {...errAttr('email')}>
                 <label htmlFor="email" className={labelCls}>Email address<Req /></label>
-                <input id="email" type="email" className={input} value={f.email} onChange={set('email')} autoComplete="email" required />
+                <input id="email" type="email" className={`${input} ${editing ? 'opacity-60' : ''}`} value={f.email} onChange={set('email')}
+                  autoComplete="email" required readOnly={editing} />
+                {editing && <p className="mt-1.5 text-xs text-zinc-500">To change your email, write to {CONTACT_EMAIL}.</p>}
                 <Err msg={errors.email} />
               </div>
               <div {...errAttr('phone')}>
@@ -308,7 +401,6 @@ export default function ArtistSignup() {
             </div>
           </fieldset>
 
-          {/* 2. Photos and video */}
           <fieldset className="space-y-5">
             <legend className="mb-4 text-xs font-semibold uppercase tracking-[0.28em] text-brand">2 · Photos and intro video</legend>
 
@@ -316,13 +408,15 @@ export default function ArtistSignup() {
               <span className={labelCls}>Profile photos<Req /></span>
               <p className="mb-3 text-sm text-zinc-500">
                 1 to {MAX_PHOTOS} photos, up to {MAX_PHOTO_MB} MB each. The first one is your main photo: a clear, well-lit headshot works best.
-                Add a full-length shot and a natural photo too.
+                Add a full-length shot and a natural photo too.{photos.length > 1 ? ' Tap a photo to make it your main one.' : ''}
               </p>
               <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
                 {photos.map((p, i) => (
                   <div key={p.id} className="relative aspect-[3/4] overflow-hidden rounded-xl border border-white/10 bg-white/5">
-                    <img src={p.preview} alt="" className={`h-full w-full object-cover ${p.url ? '' : 'opacity-50'}`} />
-                    {i === 0 && p.url && <span className="absolute left-1 top-1 rounded bg-brand px-1.5 text-[10px] font-semibold text-black">MAIN</span>}
+                    <button type="button" onClick={() => p.url && makeMain(p.id)} className="h-full w-full" aria-label={i === 0 ? 'Main photo' : 'Make this the main photo'}>
+                      <img src={p.preview} alt="" className={`h-full w-full object-cover ${p.url ? '' : 'opacity-50'}`} />
+                    </button>
+                    {i === 0 && p.url && <span className="pointer-events-none absolute left-1 top-1 rounded bg-brand px-1.5 text-[10px] font-semibold text-black">MAIN</span>}
                     {!p.url && !p.error && (
                       <span className="absolute inset-x-0 bottom-0 bg-black/70 py-1 text-center text-xs text-white">{Math.round(p.progress || 0)}%</span>
                     )}
@@ -345,38 +439,31 @@ export default function ArtistSignup() {
               <Err msg={errors.photos} />
             </div>
 
-            <div>
-              <span className={labelCls}>Introduction video<Opt /></span>
+            <div {...errAttr('introVideoLink')}>
+              <span className={labelCls}>Introduction video link<Opt /></span>
               <p className="mb-3 text-sm text-zinc-500">
-                A 30 to 90 second video of you introducing yourself, facing the camera. Upload it (MP4 or MOV, up to {MAX_VIDEO_MB} MB) or, for longer or bigger videos, paste a YouTube or Google Drive link.
+                A 30 to 90 second video of you introducing yourself, facing the camera. Upload it to YouTube or Google Drive and paste the link here.
               </p>
-              {video ? (
-                <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm">
-                  <FiVideo className="shrink-0 text-brand" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate text-zinc-200">{video.name}</span>
-                  <span className={video.error ? 'text-red-400' : 'text-zinc-400'}>
-                    {video.error || (video.url ? 'Uploaded' : `${Math.round(video.progress || 0)}%`)}
-                  </span>
-                  <button type="button" onClick={() => setVideo(null)} className="rounded-full p-1 text-zinc-400 hover:text-white" aria-label="Remove video">
-                    <FiX />
+              <div className="mb-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Where your video is">
+                {[{ k: 'youtube', label: 'YouTube', Icon: FaYoutube }, { k: 'drive', label: 'Google Drive', Icon: FaGoogleDrive }].map(({ k, label, Icon }) => (
+                  <button key={k} type="button" role="radio" aria-checked={videoSource === k} onClick={() => setVideoSource(k)}
+                    className={`inline-flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-sm transition ${
+                      videoSource === k ? 'border-brand bg-brand font-medium text-black' : 'border-white/10 text-zinc-300 hover:border-white/30 hover:text-white'}`}>
+                    <Icon aria-hidden="true" /> {label}
                   </button>
-                </div>
-              ) : (
-                <label className="flex min-h-[64px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-white/20 text-sm text-zinc-400 transition hover:border-brand hover:text-brand">
-                  <FiUploadCloud aria-hidden="true" /> Upload intro video
-                  <input type="file" accept="video/mp4,video/quicktime,video/webm" className="sr-only"
-                    onChange={(e) => { addVideo(e.target.files[0]); e.target.value = ''; }} />
-                </label>
-              )}
-              <div className="mt-3" {...errAttr('introVideoLink')}>
-                <input className={input} value={f.introVideoLink} onChange={set('introVideoLink')} inputMode="url"
-                  placeholder="or paste a link: https://youtu.be/…" aria-label="Intro video link" />
-                <Err msg={errors.introVideoLink} />
+                ))}
               </div>
+              <input className={input} value={f.introVideoLink} onChange={set('introVideoLink')} inputMode="url" aria-label="Intro video link"
+                placeholder={videoSource === 'youtube' ? 'https://youtu.be/… or https://youtube.com/shorts/…' : 'https://drive.google.com/file/d/…'} />
+              <p className="mt-1.5 text-xs text-zinc-500">
+                {videoSource === 'youtube'
+                  ? 'Public or Unlisted both work. Private videos cannot be watched by anyone else.'
+                  : 'In Drive, click Share, set General access to "Anyone with the link", then copy the link.'}
+              </p>
+              <Err msg={errors.introVideoLink} />
             </div>
           </fieldset>
 
-          {/* 3. Work */}
           <fieldset className="space-y-5">
             <legend className="mb-4 text-xs font-semibold uppercase tracking-[0.28em] text-brand">3 · Your work</legend>
 
@@ -434,7 +521,6 @@ export default function ArtistSignup() {
             </div>
           </fieldset>
 
-          {/* 4. Social */}
           <fieldset className="space-y-4">
             <legend className="mb-4 text-xs font-semibold uppercase tracking-[0.28em] text-brand">4 · Social media<span className="ml-2 normal-case tracking-normal text-zinc-500">(optional)</span></legend>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -449,22 +535,35 @@ export default function ArtistSignup() {
             </div>
           </fieldset>
 
-          {/* 5. Consent */}
-          <fieldset {...errAttr('consent')}>
-            <legend className="mb-4 text-xs font-semibold uppercase tracking-[0.28em] text-brand">5 · Consent</legend>
-            <label className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${errors.consent ? 'border-red-500/60' : 'border-white/10'} bg-white/[0.03]`}>
-              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)}
-                className="mt-1 h-5 w-5 shrink-0 accent-amber-500" required />
-              <span className="text-sm leading-6 text-zinc-300">{CONSENT_TEXT}<Req /></span>
-            </label>
-            <Err msg={errors.consent} />
-          </fieldset>
+          {editing ? (
+            <fieldset className="space-y-4">
+              <legend className="mb-4 text-xs font-semibold uppercase tracking-[0.28em] text-brand">5 · Emails</legend>
+              <label className="flex cursor-pointer gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+                <input type="checkbox" checked={newsletter} onChange={(e) => setNewsletter(e.target.checked)} className="mt-1 h-5 w-5 shrink-0 accent-amber-500" />
+                <span className="text-sm leading-6 text-zinc-300">Send me the weekly email with new Instant Production articles for my field.</span>
+              </label>
+              <p className="text-sm text-zinc-500">
+                Want your profile deleted? Email <a className="text-brand" href={`mailto:${CONTACT_EMAIL}?subject=Delete%20my%20artist%20profile`}>{CONTACT_EMAIL}</a> from
+                your registered email address and tell us why. We will remove it and confirm.
+              </p>
+            </fieldset>
+          ) : (
+            <fieldset {...errAttr('consent')}>
+              <legend className="mb-4 text-xs font-semibold uppercase tracking-[0.28em] text-brand">5 · Consent</legend>
+              <label className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${errors.consent ? 'border-red-500/60' : 'border-white/10'} bg-white/[0.03]`}>
+                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)}
+                  className="mt-1 h-5 w-5 shrink-0 accent-amber-500" required />
+                <span className="text-sm leading-6 text-zinc-300">{CONSENT_TEXT}<Req /></span>
+              </label>
+              <Err msg={errors.consent} />
+            </fieldset>
+          )}
 
           <div className="space-y-3">
             {status.state === 'error' && <p role="alert" className="rounded-xl bg-red-500/10 p-3 text-sm text-red-300">{status.message}</p>}
             <button type="submit" disabled={status.state === 'sending'}
               className="inline-flex min-h-[52px] w-full items-center justify-center rounded-full bg-brand px-8 text-base font-semibold text-black transition hover:bg-brand-400 disabled:opacity-60">
-              {status.state === 'sending' ? 'Creating your profile…' : uploading ? 'Uploading… please wait' : 'Create my artist profile'}
+              {status.state === 'sending' ? (editing ? 'Saving…' : 'Creating your profile…') : uploading ? 'Uploading… please wait' : editing ? 'Save changes' : 'Create my artist profile'}
             </button>
           </div>
         </form>

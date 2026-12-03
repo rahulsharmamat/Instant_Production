@@ -39,3 +39,4 @@ coverage/
 *.temp
 *~
 claude-code-grok-mcp/
+public/blog-feed.json

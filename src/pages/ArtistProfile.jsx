@@ -130,13 +130,11 @@ export default function ArtistProfile() {
             </dl>
           )}
 
-          {(p.introVideo || p.introVideoLink) && (
+          {p.introVideoLink && (
             <div className="mt-10">
               <h2 className="text-lg font-semibold text-white">Introduction</h2>
               <div className="mt-3 overflow-hidden rounded-card border border-white/10 bg-black">
-                {p.introVideo ? (
-                  <video src={p.introVideo} controls playsInline preload="metadata" className="max-h-[70vh] w-full" />
-                ) : videoEmbed ? (
+                {videoEmbed ? (
                   <div className="aspect-video">
                     <iframe src={videoEmbed} title={`${display} introduction`} className="h-full w-full" loading="lazy"
                       allow="accelerometer; encrypted-media; picture-in-picture" allowFullScreen />
@@ -194,6 +192,9 @@ export default function ArtistProfile() {
                 Create your own profile
               </Link>
             </div>
+            <p className="mt-4 text-xs text-zinc-500">
+              Is this your profile? <Link to="/artist-edit" className="text-brand">Edit it</Link>.
+            </p>
           </div>
         </div>
       </div>
