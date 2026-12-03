@@ -8,6 +8,7 @@ export const navItems = [
   { label: 'Industries', to: '/industries' },
   { label: 'Portfolio', to: '/portfolio' },
   { label: 'Blog', to: '/blog' },
+  { label: 'Artists', to: '/artist-signup' },
 ];
 
 export const heroData = {
@@ -99,6 +100,7 @@ export const footerData = {
     { label: 'Industries', to: '/industries' },
     { label: 'Portfolio', to: '/portfolio' },
     { label: 'Blog', to: '/blog' },
+    { label: 'Join as an Artist', to: '/artist-signup' },
     { label: 'Contact', to: '/#contact' },
   ],
   services: ['AI Content Strategy', 'AI Videos', 'Performance Marketing', 'Influencer Marketing', 'Website Development'],

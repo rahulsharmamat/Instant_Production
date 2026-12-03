@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Artist Sign-ups | Instant Production</title>
+<link rel="icon" href="/favicon.ico" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root { --ink:#050505; --brand:#f59e0b; --line:rgba(255,255,255,.10);
+          --muted:#a1a1aa; --dim:#71717a; color-scheme: dark; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--ink); color:#f5f5f5;
+         font:400 15px/1.6 Inter,system-ui,-apple-system,sans-serif }
+  .wrap { max-width:80rem; margin:0 auto; padding:2.5rem 1.25rem 6rem }
+  a { color:var(--brand) }
+
+  header { display:flex; flex-wrap:wrap; gap:1rem; align-items:center; justify-content:space-between;
+           padding-bottom:1.5rem; border-bottom:1px solid var(--line); margin-bottom:2rem }
+  .eyebrow { font-size:.7rem; letter-spacing:.22em; text-transform:uppercase; color:var(--brand);
+             font-weight:600; margin:0 0 .4rem }
+  h1 { font-size:1.6rem; font-weight:600; letter-spacing:-.02em; margin:0 }
+  h2 { font-size:1rem; font-weight:600; margin:0 0 .3rem }
+  p { margin:0 0 .75rem; font-size:.9rem }
+  .muted { color:var(--muted) } .dim { color:var(--dim); font-size:.8rem }
+
+  .btn { display:inline-flex; align-items:center; gap:.5rem; min-height:44px; padding:.6rem 1.15rem;
+         border-radius:999px; border:1px solid var(--line); background:transparent; color:#f5f5f5;
+         font:inherit; font-size:.85rem; cursor:pointer; text-decoration:none; transition:.2s }
+  .btn:hover { border-color:rgba(255,255,255,.3) }
+  .btn.primary { background:var(--brand); color:#000; border-color:var(--brand); font-weight:600 }
+  .btn.primary:hover { background:#fbbf24 }
+
+  section { border:1px solid var(--line); background:rgba(255,255,255,.04);
+            border-radius:1rem; padding:1.5rem; margin-bottom:1.25rem }
+
+  .cards { display:grid; gap:1rem; grid-template-columns:repeat(auto-fit,minmax(11rem,1fr)); margin:0 0 1.25rem }
+  .card { border:1px solid var(--line); border-radius:.8rem; padding:1rem 1.1rem; background:rgba(255,255,255,.03) }
+  .card .k { font-size:.68rem; text-transform:uppercase; letter-spacing:.12em; color:var(--dim) }
+  .card .v { font-size:1.75rem; font-weight:600; letter-spacing:-.02em; margin-top:.3rem; color:#fff }
+  .card .s { font-size:.75rem; color:var(--muted); margin-top:.15rem }
+
+  .toolbar { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; margin-bottom:1.1rem }
+  .toolbar input[type="search"], .toolbar select {
+    min-height:42px; padding:.5rem .9rem; border-radius:.6rem; border:1px solid var(--line);
+    background:rgba(255,255,255,.04); color:#f5f5f5; font:inherit; font-size:.85rem;
+  }
+  .toolbar input[type="search"] { flex:1 1 14rem; min-width:10rem }
+  .toolbar select { flex:0 0 auto }
+  .toolbar .count { font-size:.8rem; color:var(--dim); margin-left:auto; white-space:nowrap }
+
+  table { width:100%; border-collapse:collapse; font-size:.85rem }
+  th { text-align:left; font-size:.65rem; text-transform:uppercase; letter-spacing:.1em;
+       color:var(--dim); padding:0 .7rem .5rem 0; border-bottom:1px solid var(--line); font-weight:600;
+       white-space:nowrap }
+  td { padding:.7rem .7rem .7rem 0; border-bottom:1px solid rgba(255,255,255,.05); vertical-align:top }
+  tbody tr:hover { background:rgba(255,255,255,.02) }
+  .name { font-weight:600; color:#fff }
+  .sub { display:block; font-size:.75rem; color:var(--dim); margin-top:.1rem }
+  .tag { display:inline-block; padding:.15rem .55rem; border-radius:999px; font-size:.72rem;
+         background:rgba(245,158,11,.12); color:var(--brand); border:1px solid rgba(245,158,11,.25);
+         margin:0 .25rem .25rem 0; white-space:nowrap }
+  .platform-tag { background:rgba(255,255,255,.08); color:#e4e4e7; border-color:var(--line) }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums }
+
+  .note { border-left:2px solid var(--brand); background:rgba(245,158,11,.07);
+          padding:.9rem 1.1rem; border-radius:0 .5rem .5rem 0; font-size:.85rem; margin-top:1rem }
+  .note.bad { border-left-color:#fb7185; background:rgba(251,113,133,.07) }
+  .note code { background:rgba(255,255,255,.1); padding:.1rem .35rem; border-radius:.25rem; font-size:.85em }
+  .note ol { margin:.5rem 0 0; padding-left:1.2rem } .note li { margin-bottom:.35rem }
+
+  .skel { height:1.4rem; border-radius:.3rem; background:rgba(255,255,255,.07);
+          animation:pulse 1.3s ease-in-out infinite; display:block }
+  @keyframes pulse { 0%,100%{opacity:.4} 50%{opacity:.8} }
+  @media (prefers-reduced-motion: reduce) { .skel { animation:none } }
+
+  .empty { text-align:center; padding:3rem 1rem; color:var(--dim) }
+</style>
+<style>
+  .thumb { width:48px; height:60px; object-fit:cover; border-radius:.4rem; border:1px solid var(--line) }
+  td a { word-break:break-all }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <p class="eyebrow">Admin</p>
+      <h1>Artist Sign-ups</h1>
+    </div>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+      <a class="btn" href="/admin/">&larr; Editor</a>
+      <a class="btn" href="/admin/influencers.html">Creator Database</a>
+      <button class="btn" id="csv" type="button">Download CSV</button>
+      <a class="btn primary" href="/artist-signup" target="_blank" rel="noopener">Open sign-up page &#8599;</a>
+    </div>
+  </header>
+
+  <div id="msg"></div>
+  <section>
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="Search name, email, phone, city, skills" />
+      <select id="cat"><option value="">All types</option></select>
+      <span class="count" id="count"></span>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th></th><th>Artist</th><th>Contact</th><th>Type</th><th>City</th><th>Links</th><th>Joined</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="7"><span class="skel"></span></td></tr></tbody>
+      </table>
+    </div>
+  </section>
+  <p class="dim">Email and mobile are private: they are only shown here, to people signed in to the admin. Each row keeps the consent text the artist agreed to, with the time it was given.</p>
+</div>
+<script>
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let all = [];
+
+function token() {
+  for (const k of ['decap-cms-user', 'netlify-cms-user']) {
+    try { const u = JSON.parse(localStorage.getItem(k) || 'null'); if (u && u.token) return u.token; } catch {}
+  }
+  return '';
+}
+
+function render() {
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const cat = document.getElementById('cat').value;
+  const rows = all.filter((a) => (!cat || a.category === cat) &&
+    (!q || [a.name, a.stageName, a.email, a.phone, a.city, a.skills, a.languages, a.category].join(' ').toLowerCase().includes(q)));
+  document.getElementById('count').textContent = `${rows.length} of ${all.length}`;
+  document.getElementById('rows').innerHTML = rows.length ? rows.map((a) => `
+    <tr>
+      <td>${a.photos && a.photos[0] ? `<img class="thumb" src="${esc(a.photos[0])}" alt="" loading="lazy" />` : ''}</td>
+      <td><a class="name" href="${esc(a.profileUrl)}" target="_blank" rel="noopener">${esc(a.name)}</a>
+        ${a.stageName ? `<span class="sub">${esc(a.stageName)}</span>` : ''}</td>
+      <td><a href="mailto:${esc(a.email)}">${esc(a.email)}</a>
+        <span class="sub"><a href="tel:${esc(a.phone)}">${esc(a.phone)}</a> &middot;
+        <a href="https://wa.me/${esc(String(a.phone).replace(/\D/g, ''))}" target="_blank" rel="noopener">WhatsApp</a></span></td>
+      <td><span class="tag">${esc(a.category)}</span></td>
+      <td>${esc(a.city)}</td>
+      <td>${(a.workLinks || []).map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(l.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40))}</a>`).join('<br>')}
+        ${a.introVideo || a.introVideoLink ? `<span class="sub">Intro video: <a href="${esc(a.introVideo || a.introVideoLink)}" target="_blank" rel="noopener">watch</a></span>` : ''}</td>
+      <td class="dim">${esc(new Date(a.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</td>
+    </tr>`).join('') : '<tr><td colspan="7" class="empty">No artists yet.</td></tr>';
+}
+
+function csv() {
+  const cols = ['name','stageName','email','phone','category','city','languages','skills','profileUrl','workLinks','introVideo','introVideoLink','createdAt'];
+  const cell = (v) => `"${String(Array.isArray(v) ? v.join(' ') : v ?? '').replace(/"/g, '""')}"`;
+  const body = [cols.join(','), ...all.map((a) => cols.map((c) => cell(a[c])).join(','))].join('\n');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([body], { type: 'text/csv' }));
+  link.download = `artists-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+}
+
+async function load() {
+  const t = token();
+  if (!t) {
+    document.getElementById('msg').innerHTML = '<div class="note bad">Sign in at <a href="/admin/">/admin</a> first, then come back to this page.</div>';
+    document.getElementById('rows').innerHTML = '';
+    return;
+  }
+  const r = await fetch('/api/artists?admin=1', { headers: { Authorization: `Bearer ${t}` }, cache: 'no-store' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    document.getElementById('msg').innerHTML = `<div class="note bad">${esc(j.error || 'Could not load sign-ups.')}</div>`;
+    document.getElementById('rows').innerHTML = '';
+    return;
+  }
+  all = j.artists || [];
+  const cats = [...new Set(all.map((a) => a.category))].sort();
+  document.getElementById('cat').innerHTML = '<option value="">All types</option>' + cats.map((c) => `<option>${esc(c)}</option>`).join('');
+  render();
+}
+
+document.getElementById('q').addEventListener('input', render);
+document.getElementById('cat').addEventListener('change', render);
+document.getElementById('csv').addEventListener('click', csv);
+load();
+</script>
+</body>
+</html>

@@ -15,6 +15,8 @@ const Portfolio = lazy(() => import('./pages/Portfolio'));
 const Blog = lazy(() => import('./pages/Blog'));
 const BlogPost = lazy(() => import('./pages/BlogPost'));
 const ServiceDetail = lazy(() => import('./pages/ServiceDetail'));
+const ArtistSignup = lazy(() => import('./pages/ArtistSignup'));
+const ArtistProfile = lazy(() => import('./pages/ArtistProfile'));
 
 function App() {
   return (
@@ -35,6 +37,8 @@ function App() {
           <Route path="portfolio" element={<Portfolio />} />
           <Route path="blog" element={<Blog />} />
           <Route path="blog/:slug" element={<BlogPost />} />
+          <Route path="artist-signup" element={<ArtistSignup />} />
+          <Route path="artists/:slug" element={<ArtistProfile />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

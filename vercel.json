@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
+    { "source": "/artists/:slug", "destination": "/api/artist-page?slug=:slug" },
     { "source": "/((?!api/|admin).*)", "destination": "/index.html" }
   ],
   "headers": [
