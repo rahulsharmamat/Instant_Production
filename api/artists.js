@@ -628,6 +628,27 @@ To delete your profile, email <a href="mailto:${CONTACT_EMAIL}?subject=Delete%20
 </td></tr></table></td></tr></table></body></html>`;
 }
 
+/* Banner art per artist type: public/images/newsletter/{key}-{header|middle|footer}.jpg,
+   brand palette (near-black charcoal, amber light). Types not listed here get
+   an email without banners until their art is added. */
+const ART = {
+  Actor: 'actor',
+};
+const LINES = {
+  'Content Creator': 'Your next brand collab could be one post away.',
+  Actor: 'Your next role is one audition away.',
+  Model: 'Your next campaign is one shoot away.',
+  'Anchor / Host': 'Your next stage is one booking away.',
+  'Voice-over Artist': 'Your voice could be in the next big ad.',
+  Dancer: 'Your next stage is waiting.',
+  'Stand-up Comedian': 'Your next set is one booking away.',
+  Musician: 'Your next gig is one track away.',
+  Other: 'Your next gig is one message away.',
+};
+const art = (group, slot) => (ART[group] ? `${SITE}/images/newsletter/${ART[group]}-${slot}.jpg` : '');
+const banner = (src, alt, radius = 12) =>
+  src ? `<img src="${src}" alt="${esc(alt)}" width="544" style="width:100%;max-width:544px;height:auto;border-radius:${radius}px;display:block;border:0">` : '';
+
 const button = (href, label) =>
   `<a href="${href}" style="display:inline-block;background:#f59e0b;color:#000;font-weight:600;text-decoration:none;padding:12px 22px;border-radius:999px">${esc(label)}</a>`;
 
@@ -639,7 +660,7 @@ export function welcomeEmail(p) {
     html: shell({
       preheader: 'Your profile link, and your private link to edit it.',
       unsubUrl: `${SITE}/api/artists?unsubscribe=${p.unsubToken}`,
-      body: `<h1 style="font-size:22px;margin:0 0 12px">Welcome, ${first}.</h1>
+      body: `${art(CATEGORIES.includes(p.categoryGroup) ? p.categoryGroup : 'Other', 'header') ? `<div style="margin:0 0 22px">${banner(art(CATEGORIES.includes(p.categoryGroup) ? p.categoryGroup : 'Other', 'header'), 'Welcome to Instant Production')}</div>` : ''}<h1 style="font-size:22px;margin:0 0 12px">Welcome, ${first}.</h1>
 <p style="line-height:1.7;margin:0 0 16px">Your artist profile is live. Share it with brands, casting teams and your audience:</p>
 <p style="margin:0 0 20px">${button(`${SITE}/artists/${p.slug}`, 'View my profile')}</p>
 <p style="line-height:1.7;margin:0 0 8px"><strong>Your private edit link.</strong> Keep this email: anyone with this link can change your profile.</p>
@@ -698,17 +719,30 @@ ${post.cover ? `<img src="${SITE}${post.cover}" alt="" width="544" style="width:
 <strong style="font-size:18px;line-height:1.4">${esc(post.title)}</strong></a>
 <p style="margin:6px 0 0;line-height:1.6;color:#52525b;font-size:14px">${esc(post.excerpt)}</p></td></tr>`;
   const first = esc(p.name.split(' ')[0]);
+  const group = CATEGORIES.includes(p.categoryGroup) ? p.categoryGroup : 'Other';
   const lead = picked.length ? picked : extra;
-  const who = p.categoryGroup === 'Other' ? 'artists' : `${p.category}s`;
+  const who = group === 'Other' ? 'artists' : `${p.category}s`;
+  const topCards = lead.slice(0, 2);
+  const restCards = lead.slice(2);
+  const header = art(group, 'header');
+  const middle = art(group, 'middle');
+  const footer = art(group, 'footer');
   return {
     subject: lead.length === 1 ? `This week for ${who}: ${lead[0].title}` : `This week for ${who}: ${lead.length} new reads from Instant Production`,
     html: shell({
       preheader: lead[0].title,
       unsubUrl: `${SITE}/api/artists?unsubscribe=${p.unsubToken}`,
-      body: `<p style="line-height:1.7;margin:0 0 20px">Hi ${first}, here is what we published this week${picked.length ? ` that matters for ${esc(who)}` : ''}.</p>
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${lead.map(card).join('')}</table>
+      body: `${header ? `<div style="margin:0 0 22px">${banner(header, `This week for ${who}`)}</div>` : ''}
+<p style="font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#b45309;margin:0 0 6px;font-weight:700">This week for ${esc(who)}</p>
+<p style="line-height:1.7;margin:0 0 20px">Hi ${first}, here is what we published this week${picked.length ? ` that matters for ${esc(who)}` : ''}.</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${topCards.map(card).join('')}</table>
+${middle ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:4px 0 26px"><tr><td>${banner(middle, LINES[group])}</td></tr>
+<tr><td style="padding:14px 4px 0;text-align:center"><strong style="font-size:17px;color:#18181b">${esc(LINES[group])}</strong><br>
+<span style="font-size:14px;color:#52525b">Keep your profile sharp so we can put you forward. <a href="${SITE}/artist-edit?t=${p.editToken}" style="color:#b45309">Update my profile</a></span></td></tr></table>` : ''}
+${restCards.length ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${restCards.map(card).join('')}</table>` : ''}
 ${picked.length && extra.length ? `<p style="font-size:13px;color:#71717a;margin:4px 0 12px">Also new on the blog</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0">${extra.map(card).join('')}</table>` : ''}
-<p style="line-height:1.7;margin:12px 0 0;font-size:14px;color:#52525b">Keep your profile fresh so we can put you forward for the right projects: <a href="${SITE}/artist-edit?t=${p.editToken}" style="color:#b45309">update my profile</a> · <a href="${SITE}/artists/${p.slug}" style="color:#b45309">view my profile</a>.</p>`,
+${middle ? '' : `<p style="line-height:1.7;margin:12px 0 0;font-size:14px;color:#52525b">Keep your profile fresh so we can put you forward for the right projects: <a href="${SITE}/artist-edit?t=${p.editToken}" style="color:#b45309">update my profile</a> · <a href="${SITE}/artists/${p.slug}" style="color:#b45309">view my profile</a>.</p>`}
+${footer ? `<div style="margin:22px 0 0">${banner(footer, '', 10)}</div>` : ''}`,
     }),
   };
 }
