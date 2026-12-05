@@ -775,6 +775,7 @@ To delete your profile, email <a href="mailto:${CONTACT_EMAIL}?subject=Delete%20
    an email without banners until their art is added. */
 const ART = {
   Actor: 'actor',
+  'Content Creator': 'content-creator',
 };
 const LINES = {
   'Content Creator': 'Your next brand collab could be one post away.',
