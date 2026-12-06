@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-06",
+  "takenAt": "2026-12-06T07:52:32.887Z",
+  "searchConsole": {
+    "ok": false,
+    "reason": "not-configured",
+    "message": "GSC_SERVICE_ACCOUNT and GSC_SITE_URL are not set."
+  },
+  "vercel": {
+    "ok": false,
+    "reason": "not-configured",
+    "message": "VERCEL_API_TOKEN and VERCEL_PROJECT_ID are not set."
+  }
+}
