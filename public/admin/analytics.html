@@ -290,7 +290,7 @@ fetch('/api/analytics', { cache: 'no-store' })
 (async () => {
   const esc2 = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   let token = '';
-  for (const k of ['decap-cms-user', 'netlify-cms-user']) {
+  for (const k of ['sveltia-cms.user', 'decap-cms-user', 'netlify-cms-user']) {
     try { const u = JSON.parse(localStorage.getItem(k) || 'null'); if (u && u.token) token = u.token; } catch {}
   }
   const cards = document.getElementById('artistCards');

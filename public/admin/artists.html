@@ -142,7 +142,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':
 let all = [];
 
 function token() {
-  for (const k of ['decap-cms-user', 'netlify-cms-user']) {
+  for (const k of ['sveltia-cms.user', 'decap-cms-user', 'netlify-cms-user']) {
     try { const u = JSON.parse(localStorage.getItem(k) || 'null'); if (u && u.token) return u.token; } catch {}
   }
   return '';
