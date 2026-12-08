@@ -770,12 +770,13 @@ To delete your profile, email <a href="mailto:${CONTACT_EMAIL}?subject=Delete%20
 </td></tr></table></td></tr></table></body></html>`;
 }
 
-/* Banner art per artist type: public/images/newsletter/{key}-{header|middle|footer}.jpg,
+/* One banner per artist type: public/images/newsletter/{key}-header.jpg (1200x500),
    brand palette (near-black charcoal, amber light). Types not listed here get
-   an email without banners until their art is added. */
+   an email without a banner until their art is added. */
 const ART = {
   Actor: 'actor',
   'Content Creator': 'content-creator',
+  Model: 'model',
 };
 const LINES = {
   'Content Creator': 'Your next brand collab could be one post away.',
@@ -868,8 +869,6 @@ ${post.cover ? `<img src="${SITE}${post.cover}" alt="" width="544" style="width:
   const topCards = lead.slice(0, 2);
   const restCards = lead.slice(2);
   const header = art(group, 'header');
-  const middle = art(group, 'middle');
-  const footer = art(group, 'footer');
   return {
     subject: lead.length === 1 ? `This week for ${who}: ${lead[0].title}` : `This week for ${who}: ${lead.length} new reads from Instant Production`,
     html: shell({
@@ -879,13 +878,12 @@ ${post.cover ? `<img src="${SITE}${post.cover}" alt="" width="544" style="width:
 <p style="font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#b45309;margin:0 0 6px;font-weight:700">This week for ${esc(who)}</p>
 <p style="line-height:1.7;margin:0 0 20px">Hi ${first}, here is what we published this week${picked.length ? ` that matters for ${esc(who)}` : ''}.</p>
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0">${topCards.map(card).join('')}</table>
-${middle ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:4px 0 26px"><tr><td>${banner(middle, LINES[group])}</td></tr>
+${header ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:4px 0 26px">
 <tr><td style="padding:14px 4px 0;text-align:center"><strong style="font-size:17px;color:#18181b">${esc(LINES[group])}</strong><br>
 <span style="font-size:14px;color:#52525b">Keep your profile sharp so we can put you forward. <a href="${SITE}/artist-edit?t=${p.editToken}" style="color:#b45309">Update my profile</a></span></td></tr></table>` : ''}
 ${restCards.length ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${restCards.map(card).join('')}</table>` : ''}
 ${picked.length && extra.length ? `<p style="font-size:13px;color:#71717a;margin:4px 0 12px">Also new on the blog</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0">${extra.map(card).join('')}</table>` : ''}
-${middle ? '' : `<p style="line-height:1.7;margin:12px 0 0;font-size:14px;color:#52525b">Keep your profile fresh so we can put you forward for the right projects: <a href="${SITE}/artist-edit?t=${p.editToken}" style="color:#b45309">update my profile</a> · <a href="${SITE}/artists/${p.slug}" style="color:#b45309">view my profile</a>.</p>`}
-${footer ? `<div style="margin:22px 0 0">${banner(footer, '', 10)}</div>` : ''}`,
+${header ? '' : `<p style="line-height:1.7;margin:12px 0 0;font-size:14px;color:#52525b">Keep your profile fresh so we can put you forward for the right projects: <a href="${SITE}/artist-edit?t=${p.editToken}" style="color:#b45309">update my profile</a> · <a href="${SITE}/artists/${p.slug}" style="color:#b45309">view my profile</a>.</p>`}`,
     }),
   };
 }
