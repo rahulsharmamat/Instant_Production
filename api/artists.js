@@ -777,6 +777,7 @@ const ART = {
   Actor: 'actor',
   'Content Creator': 'content-creator',
   Model: 'model',
+  'Anchor / Host': 'anchor-host',
 };
 const LINES = {
   'Content Creator': 'Your next brand collab could be one post away.',
