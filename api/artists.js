@@ -778,6 +778,7 @@ const ART = {
   'Content Creator': 'content-creator',
   Model: 'model',
   'Anchor / Host': 'anchor-host',
+  'Voice-over Artist': 'voice-over',
 };
 const LINES = {
   'Content Creator': 'Your next brand collab could be one post away.',
