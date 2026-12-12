@@ -780,6 +780,7 @@ const ART = {
   'Anchor / Host': 'anchor-host',
   'Voice-over Artist': 'voice-over',
   'Stand-up Comedian': 'stand-up',
+  Dancer: 'dancer',
 };
 const LINES = {
   'Content Creator': 'Your next brand collab could be one post away.',
