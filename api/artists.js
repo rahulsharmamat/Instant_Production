@@ -781,6 +781,7 @@ const ART = {
   'Voice-over Artist': 'voice-over',
   'Stand-up Comedian': 'stand-up',
   Dancer: 'dancer',
+  Musician: 'musician',
 };
 const LINES = {
   'Content Creator': 'Your next brand collab could be one post away.',
