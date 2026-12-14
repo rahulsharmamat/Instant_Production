@@ -782,6 +782,7 @@ const ART = {
   'Stand-up Comedian': 'stand-up',
   Dancer: 'dancer',
   Musician: 'musician',
+  Other: 'other',
 };
 const LINES = {
   'Content Creator': 'Your next brand collab could be one post away.',
