@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-14T14:34:54.352Z",
+  "updated": "2026-12-15T19:40:57.649Z",
   "days": [
     {
       "date": "2026-08-18",
@@ -826,11 +826,18 @@
       "impressions": null,
       "ctr": null,
       "position": null
+    },
+    {
+      "date": "2026-12-15",
+      "clicks": null,
+      "impressions": null,
+      "ctr": null,
+      "position": null
     }
   ],
   "latest": {
-    "date": "2026-12-14",
-    "takenAt": "2026-12-14T14:34:54.349Z",
+    "date": "2026-12-15",
+    "takenAt": "2026-12-15T19:40:57.646Z",
     "searchConsole": {
       "ok": false,
       "reason": "not-configured",
