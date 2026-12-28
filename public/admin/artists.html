@@ -30,6 +30,7 @@
          border-radius:999px; border:1px solid var(--line); background:transparent; color:#f5f5f5;
          font:inherit; font-size:.85rem; cursor:pointer; text-decoration:none; transition:.2s }
   .btn:hover { border-color:rgba(255,255,255,.3) }
+  .btn[aria-pressed="true"] { background:var(--brand); color:#000; border-color:var(--brand) }
   .btn.primary { background:var(--brand); color:#000; border-color:var(--brand); font-weight:600 }
   .btn.primary:hover { background:#fbbf24 }
 
@@ -114,8 +115,16 @@
     </div>
     <h2 style="font-size:.85rem;margin-top:1.25rem">Inside each type</h2>
     <div id="subtypes" style="display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr))"></div>
-    <h2 style="font-size:.85rem;margin-top:1.25rem">Sign-ups per day, last 30 days</h2>
+    <div style="display:flex;align-items:center;gap:.75rem;margin-top:1.25rem;flex-wrap:wrap">
+      <h2 style="font-size:.85rem;margin:0" id="trendTitle">Sign-ups per day, last 30 days</h2>
+      <span style="display:inline-flex;gap:.35rem" role="group" aria-label="Chart period">
+        <button class="btn" type="button" data-period="day" aria-pressed="true">Daily</button>
+        <button class="btn" type="button" data-period="week" aria-pressed="false">Weekly</button>
+        <button class="btn" type="button" data-period="month" aria-pressed="false">Monthly</button>
+      </span>
+    </div>
     <div id="byDay" style="display:flex;align-items:flex-end;gap:3px;height:90px;margin-top:.5rem"></div>
+    <div id="trendLabels" class="dim" style="display:flex;justify-content:space-between;font-size:.75rem;margin-top:.3rem"></div>
   </section>
   <section>
     <div class="toolbar">
@@ -234,12 +243,18 @@ async function loadBookings(t) {
 }
 async function loadStats(t) {
   const r = await fetch('/api/artists?stats=1', { headers: { Authorization: `Bearer ${t}` }, cache: 'no-store' });
-  if (!r.ok) return;
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    document.getElementById('msg').innerHTML = `<div class="note bad">${esc(j.error || 'Could not load sign-up analytics.')}</div>`;
+    return;
+  }
   const s = await r.json();
+  stats = s;
   document.getElementById('statsBox').style.display = '';
   const card = (k, v, sub) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`;
   document.getElementById('statCards').innerHTML =
-    card('Total artists', s.total) + card('Last 7 days', s.last7) + card('Last 30 days', s.last30) +
+    card('Lifetime', s.total, 'all artists') + card('Today', s.today) + card('This week', s.thisWeek, `${s.last7} in last 7 days`) +
+    card('This month', s.thisMonth, `${s.last30} in last 30 days`) +
     card('Get weekly email', s.newsletterSubscribed, `${s.total - s.newsletterSubscribed} unsubscribed`);
   const cats = { ...s.byCategory };
   bars('byCat', cats);
@@ -254,11 +269,31 @@ async function loadStats(t) {
   }
   bars('bySrc', s.bySource);
   bars('byCity', s.topCities);
-  const days = Object.entries(s.byDay);
-  const max = Math.max(1, ...days.map(([, n]) => n));
-  document.getElementById('byDay').innerHTML = days.map(([d, n]) =>
-    `<div title="${d}: ${n}" style="flex:1;background:${n ? 'var(--brand)' : 'rgba(255,255,255,.07)'};height:${Math.max(4, (n / max) * 100)}%;border-radius:3px 3px 0 0"></div>`).join('');
+  trend(period);
 }
+
+let stats = null;
+let period = 'day';
+const TRENDS = {
+  day: ['byDay', 'Sign-ups per day, last 30 days', (k) => new Date(k).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })],
+  week: ['byWeek', 'Sign-ups per week, last 12 weeks', (k) => `w/c ${new Date(k).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`],
+  month: ['byMonth', 'Sign-ups per month, lifetime', (k) => new Date(`${k}-01`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })],
+};
+function trend(p) {
+  period = p;
+  document.querySelectorAll('[data-period]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.period === p)));
+  if (!stats) return;
+  const [key, title, label] = TRENDS[p];
+  const rows = Object.entries(stats[key] || {});
+  const max = Math.max(1, ...rows.map(([, n]) => n));
+  document.getElementById('trendTitle').textContent = title;
+  document.getElementById('byDay').innerHTML = rows.length ? rows.map(([d, n]) =>
+    `<div title="${esc(label(d))}: ${n}" style="flex:1;background:${n ? 'var(--brand)' : 'rgba(255,255,255,.07)'};height:${Math.max(4, (n / max) * 100)}%;border-radius:3px 3px 0 0"></div>`).join('')
+    : '<p class="dim">None yet</p>';
+  document.getElementById('trendLabels').innerHTML = rows.length
+    ? `<span>${esc(label(rows[0][0]))}</span><span>${esc(label(rows[rows.length - 1][0]))}</span>` : '';
+}
+document.querySelectorAll('[data-period]').forEach((b) => b.addEventListener('click', () => trend(b.dataset.period)));
 
 document.getElementById('q').addEventListener('input', render);
 document.getElementById('cat').addEventListener('change', render);

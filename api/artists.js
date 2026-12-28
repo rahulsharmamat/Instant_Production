@@ -158,7 +158,12 @@ async function allPrivate() {
   const blobs = [];
   let cursor;
   do {
-    const page = await list({ prefix: 'artists/private/', cursor, limit: 1000 });
+    let page;
+    try {
+      page = await list({ prefix: 'artists/private/', cursor, limit: 1000 });
+    } catch (e) {
+      throw Object.assign(new Error(`blob list failed: ${e.message}`), { storage: true });
+    }
     blobs.push(...page.blobs);
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
@@ -166,12 +171,15 @@ async function allPrivate() {
     blobs.map(async (b) => {
       try {
         const r = await fetch(`${b.url}?v=${Date.parse(b.uploadedAt) || Date.now()}`, { cache: 'no-store' });
+        if (r.status === 403) return 'blocked';
         return r.ok ? await r.json() : null;
       } catch {
         return null;
       }
     }),
   );
+  // A blocked store must not read as "0 artists": fail loudly instead.
+  if (rows.includes('blocked')) throw Object.assign(new Error('blob store blocked'), { storage: true });
   return rows.filter(Boolean);
 }
 
@@ -686,7 +694,16 @@ async function stats(req, res) {
   const byDay = {};
   const subtypes = Object.fromEntries(CATEGORIES.map((c) => [c, {}]));
   const experience = Object.fromEntries(CATEGORIES.map((c) => [c, { Fresher: 0, Experienced: 0 }]));
-  for (let i = 29; i >= 0; i--) byDay[new Date(now - i * day).toISOString().slice(0, 10)] = 0;
+  const ist = (t) => new Date(t + 5.5 * 36e5).toISOString().slice(0, 10); // dates in India time
+  const weekStart = (t) => { const d = new Date(ist(t)); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); }; // Monday
+  for (let i = 29; i >= 0; i--) byDay[ist(now - i * day)] = 0;
+  const byWeek = {};
+  for (let i = 11; i >= 0; i--) byWeek[weekStart(now - i * 7 * day)] = 0;
+  const byMonth = {};
+  const today = ist(now);
+  const thisWeek = weekStart(now);
+  const thisMonth = today.slice(0, 7);
+  let nToday = 0, nWeek = 0, nMonth = 0;
   let last7 = 0;
   let last30 = 0;
   let subscribed = 0;
@@ -705,8 +722,16 @@ async function stats(req, res) {
     const t = Date.parse(p.createdAt);
     if (now - t <= 7 * day) last7 += 1;
     if (now - t <= 30 * day) last30 += 1;
-    const d = String(p.createdAt).slice(0, 10);
-    if (d in byDay) byDay[d] += 1;
+    if (t) {
+      const d = ist(t);
+      const w = weekStart(t);
+      if (d in byDay) byDay[d] += 1;
+      if (w in byWeek) byWeek[w] += 1;
+      byMonth[d.slice(0, 7)] = (byMonth[d.slice(0, 7)] || 0) + 1;
+      if (d === today) nToday += 1;
+      if (w === thisWeek) nWeek += 1;
+      if (d.slice(0, 7) === thisMonth) nMonth += 1;
+    }
     if (p.newsletter !== false) subscribed += 1;
   }
   const sorted = (o) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]));
@@ -723,6 +748,11 @@ async function stats(req, res) {
     bySource: sorted(bySource),
     topCities: Object.fromEntries(Object.entries(sorted(byCity)).slice(0, 10)),
     byDay,
+    today: nToday,
+    thisWeek: nWeek,
+    thisMonth: nMonth,
+    byWeek,
+    byMonth: Object.fromEntries(Object.entries(byMonth).sort()),
   });
 }
 
@@ -968,6 +998,7 @@ export default async function handler(req, res) {
     return send(res, 405, { error: 'Method not allowed' });
   } catch (e) {
     console.error('artists api error', e);
+    if (e.storage) return send(res, 503, { error: 'Vercel has blocked the website file storage, so artist records cannot be read right now. Nothing is deleted. See Vercel → Storage → Blob for the reason (usually the free plan limit).' });
     return send(res, 500, { error: 'Something went wrong. Please try again.' });
   }
 }
