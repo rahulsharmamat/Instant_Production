@@ -282,9 +282,7 @@ function ArtistForm({ mode, token, initial }) {
     const d = f.phone.replace(/\D/g, '');
     if (d.length < 10 || d.length > 15) e.phone = 'Enter a valid mobile number with country code.';
     if (!f.city.trim()) e.city = 'City is required.';
-    if (f.about.trim().length < 50) e.about = 'Write at least 50 characters about yourself.';
     if (!photos.some((p) => p.url)) e.photos = 'Upload at least one profile photo.';
-    if (!workLinks.some((l) => l.trim())) e.workLinks = 'Add at least one link to your work.';
     if (f.introVideoLink.trim() && !videoHost(f.introVideoLink.trim())) e.introVideoLink = 'Use a YouTube or Google Drive link.';
     if (!editing && !consent) e.consent = 'You need to give consent to create a profile.';
     return e;
@@ -551,18 +549,18 @@ function ArtistForm({ mode, token, initial }) {
             <legend className="mb-4 text-xs font-semibold uppercase tracking-[0.28em] text-brand">3 · Your work</legend>
 
             <div {...errAttr('about')}>
-              <label htmlFor="about" className={labelCls}>Describe yourself and your work<Req /></label>
+              <label htmlFor="about" className={labelCls}>Describe yourself and your work<Opt /></label>
               <textarea id="about" rows={6} className={input} value={f.about} onChange={set('about')} maxLength={1500}
                 placeholder="Who you are, what you do best, the brands, shows or projects you have worked on, and the kind of work you want next." />
               <p className="mt-1.5 text-xs text-zinc-500">Phone numbers, emails, handles and links are hidden on your public profile.</p>
               <div className="mt-1 flex justify-between text-xs text-zinc-500">
                 <Err msg={errors.about} />
-                <span className="ml-auto">{f.about.trim().length}/1500 (min 50)</span>
+                <span className="ml-auto">{f.about.trim().length}/1500</span>
               </div>
             </div>
 
             <div {...errAttr('workLinks')}>
-              <span className={labelCls}>Links to your work or projects<Req /></span>
+              <span className={labelCls}>Links to your work or projects<Opt /></span>
               <p className="mb-3 text-sm text-zinc-500">Showreel, portfolio, ads, short films, best-performing posts, IMDb, Google Drive folders.</p>
               <div className="space-y-2">
                 {workLinks.map((l, i) => (

@@ -35,7 +35,7 @@ export default function ArtistProfile() {
   const display = p ? p.stageName || p.name : '';
   useSeo({
     title: p ? `${display}, ${p.category}` : 'Artist profile',
-    description: p ? `${p.category} based in ${p.city}. ${p.about.slice(0, 140)}` : undefined,
+    description: p ? `${p.category} based in ${p.city}.${p.about ? ` ${p.about.slice(0, 140)}` : ''}` : undefined,
     path: `/artists/${slug}`,
   });
 
@@ -105,7 +105,7 @@ export default function ArtistProfile() {
             <ShareProfile url={url} title={`${display} | Instant Production`} text={`${display}, ${p.category}, on Instant Production`} />
           </div>
 
-          <p className="mt-8 whitespace-pre-line leading-8 text-zinc-300">{p.about}</p>
+          {p.about && <p className="mt-8 whitespace-pre-line leading-8 text-zinc-300">{p.about}</p>}
 
           {(p.languages || p.skills) && (
             <dl className="mt-8 grid gap-4 sm:grid-cols-2">

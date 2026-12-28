@@ -232,7 +232,6 @@ function validate(b, { requireEmail = true } = {}) {
   if (!out.city) errors.city = 'City is required.';
 
   out.about = text(b.about, 1500);
-  if (out.about.length < 50) errors.about = 'Write at least 50 characters about yourself.';
 
   out.photos = [...new Set((Array.isArray(b.photos) ? b.photos : []).filter(ownPhoto))].slice(0, 6);
   if (out.photos.length < 1) errors.photos = 'Upload at least one profile photo.';
@@ -240,7 +239,6 @@ function validate(b, { requireEmail = true } = {}) {
   const links = (Array.isArray(b.workLinks) ? b.workLinks : []).map(httpUrl).filter((x) => x !== '');
   if (links.some((x) => x === null)) errors.workLinks = 'One of your work links is not a valid web address.';
   out.workLinks = [...new Set(links.filter(Boolean))].slice(0, 8);
-  if (out.workLinks.length < 1 && !errors.workLinks) errors.workLinks = 'Add at least one link to your work.';
 
   const v = videoUrl(b.introVideoLink);
   if (v === null) errors.introVideoLink = 'Use a YouTube or Google Drive link.';
